@@ -61,12 +61,12 @@ impl Pool {
                 };
                 cells.push(available.swap_remove(index));
             }
-            if let Some(board) = Board::from_gems(width, height, cells) {
-                if has_simple_match(&board) {
-                    self.rng.shuffle(&mut available);
-                    self.draw = available;
-                    return Some(board);
-                }
+            if let Some(board) = Board::from_gems(width, height, cells)
+                && has_simple_match(&board)
+            {
+                self.rng.shuffle(&mut available);
+                self.draw = available;
+                return Some(board);
             }
         }
         None
@@ -85,8 +85,7 @@ pub fn valid_collection(gems: &[Gem], board_cells: usize) -> bool {
         }
         counts[gem.kind as usize] += 1;
     }
-    counts.iter().filter(|&&n| n > 0).count() >= 3
-        && counts.iter().all(|&n| n <= gems.len() / 2)
+    counts.iter().filter(|&&n| n > 0).count() >= 3 && counts.iter().all(|&n| n <= gems.len() / 2)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,20 +200,20 @@ pub fn score_resolution(resolution: &Resolution) -> u64 {
         .iter()
         .enumerate()
         .fold(0_u64, |total, (depth, wave)| {
-            let energy = wave.formations.iter().fold(
-                wave.cleared.len() as u64 * 10,
-                |sum, group| {
-                    sum + match group.kind {
-                        FormationKind::Triplet => 30,
-                        FormationKind::Quad => 50,
-                        FormationKind::Quint => 80,
-                        FormationKind::Longline => 150,
-                        FormationKind::Corner | FormationKind::Tee => 100,
-                        FormationKind::Cross => 120,
-                        FormationKind::Cluster => 200,
-                    }
-                },
-            );
+            let energy =
+                wave.formations
+                    .iter()
+                    .fold(wave.cleared.len() as u64 * 10, |sum, group| {
+                        sum + match group.kind {
+                            FormationKind::Triplet => 30,
+                            FormationKind::Quad => 50,
+                            FormationKind::Quint => 80,
+                            FormationKind::Longline => 150,
+                            FormationKind::Corner | FormationKind::Tee => 100,
+                            FormationKind::Cross => 120,
+                            FormationKind::Cluster => 200,
+                        }
+                    });
             let resonance = depth as u64 + wave.formations.len() as u64;
             total.saturating_add(energy.saturating_mul(resonance))
         })

@@ -88,7 +88,11 @@ impl Board {
     }
 
     pub fn index(&self, cell: Cell) -> Option<usize> {
-        (cell.x < self.width && cell.y < self.height).then(|| cell.y * self.width + cell.x)
+        if cell.x < self.width && cell.y < self.height {
+            Some(cell.y * self.width + cell.x)
+        } else {
+            None
+        }
     }
 
     pub fn gem(&self, cell: Cell) -> Option<Gem> {
@@ -96,13 +100,13 @@ impl Board {
     }
 
     pub fn swap_adjacent(&mut self, a: Cell, b: Cell) -> bool {
+        let (Some(ai), Some(bi)) = (self.index(a), self.index(b)) else {
+            return false;
+        };
         if a.x.abs_diff(b.x) + a.y.abs_diff(b.y) != 1 {
             return false;
         }
-        let (Some(a), Some(b)) = (self.index(a), self.index(b)) else {
-            return false;
-        };
-        self.cells.swap(a, b);
+        self.cells.swap(ai, bi);
         true
     }
 }

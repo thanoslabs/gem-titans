@@ -82,8 +82,10 @@ pub fn formations(board: &Board) -> Vec<Formation> {
                     .map(|&a| {
                         cells
                             .iter()
-                            .filter(|&&b| a % w == b % w && (a / w).abs_diff(b / w) == 1
-                                || a / w == b / w && (a % w).abs_diff(b % w) == 1)
+                            .filter(|&&b| {
+                                a % w == b % w && (a / w).abs_diff(b / w) == 1
+                                    || a / w == b / w && (a % w).abs_diff(b % w) == 1
+                            })
                             .count()
                     })
                     .max()
