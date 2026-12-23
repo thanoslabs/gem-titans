@@ -55,9 +55,7 @@ impl Drag {
         let (mut x_steps, mut y_steps) = (0, 0);
         while self.held != target {
             let mut next = self.held;
-            if x_steps < dx
-                && (y_steps == dy || (2 * x_steps + 1) * dy <= (2 * y_steps + 1) * dx)
-            {
+            if x_steps < dx && (y_steps == dy || (2 * x_steps + 1) * dy <= (2 * y_steps + 1) * dx) {
                 next.x = if target.x > origin.x {
                     next.x + 1
                 } else {
