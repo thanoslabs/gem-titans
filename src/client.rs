@@ -1,5 +1,8 @@
 use bevy::{prelude::*, window::PrimaryWindow};
-use gem_titans::board::{Board, Cell, Kind};
+use gem_titans::{
+    board::{Board, Cell, Kind},
+    movement::Drag,
+};
 
 #[derive(Resource)]
 struct Game(Board);
@@ -8,7 +11,18 @@ struct Game(Board);
 struct Selection(Option<Cell>);
 
 #[derive(Component)]
-struct TileVisual;
+struct TileVisual(Cell);
+
+#[derive(Resource, Default)]
+struct Movement {
+    drag: Option<Drag>,
+    turns: u32,
+}
+
+#[derive(Component)]
+struct TimerText;
+
+const DRAG_MS: u64 = 5000;
 
 const BOARD_CENTER: Vec2 = Vec2::new(25., 15.);
 const BOARD_EXTENT: f32 = 448.;
@@ -16,14 +30,24 @@ const BOARD_EXTENT: f32 = 448.;
 pub fn install(app: &mut App) {
     app.insert_resource(Game(Board::new(8, 8).expect("valid board size")))
         .init_resource::<Selection>()
+        .init_resource::<Movement>()
         .add_systems(Startup, setup)
-        .add_systems(Update, (select, render).chain());
+        .add_systems(Update, (drag_input, render, timer_text).chain());
 }
 
 fn setup(mut commands: Commands) {
     commands.spawn(Camera2d);
     label(&mut commands, "GEM TITANS", -340., 268., 28.);
-    label(&mut commands, "BOARD TEST", 25., 268., 20.);
+    commands.spawn((
+        TimerText,
+        Text2d::new("5.0s"),
+        TextFont {
+            font_size: 22.,
+            ..default()
+        },
+        TextColor(Color::srgb(0.50, 0.85, 0.70)),
+        Transform::from_xyz(25., 268., 5.),
+    ));
     label(&mut commands, "COLOSSUS", 350., 235., 19.);
     label(&mut commands, "RELICS", 350., 140., 18.);
     label(&mut commands, "CONSUMABLES", 25., -250., 15.);
@@ -67,23 +91,67 @@ fn cell_at(board: &Board, position: Vec2) -> Option<Cell> {
     })
 }
 
-fn select(
+fn drag_input(
     mouse: Res<ButtonInput<MouseButton>>,
+    time: Res<Time<Real>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
     mut selection: ResMut<Selection>,
+    mut movement: ResMut<Movement>,
 ) {
-    if !mouse.just_pressed(MouseButton::Left) {
-        return;
-    }
     let (Ok(window), Ok((camera, transform))) = (windows.single(), cameras.single()) else {
         return;
     };
-    selection.0 = window
+    let now = time.elapsed().as_millis() as u64;
+    let target = window
         .cursor_position()
         .and_then(|p| camera.viewport_to_world_2d(transform, p).ok())
         .and_then(|p| cell_at(&game.0, p));
+    if mouse.just_pressed(MouseButton::Left) && window.focused {
+        movement.drag = target.and_then(|cell| Drag::begin(&game.0, cell, DRAG_MS));
+        selection.0 = movement.drag.as_ref().map(Drag::held);
+    }
+    let Some(drag) = movement.drag.as_mut() else {
+        return;
+    };
+    if window.focused && !drag.expired(now) && mouse.pressed(MouseButton::Left) {
+        if let Some(cell) = target
+            && cell != drag.held()
+        {
+            drag.move_to(&mut game.0, cell, now);
+            selection.0 = Some(drag.held());
+        }
+    } else {
+        let committed = drag.swaps() > 0;
+        movement.drag = None;
+        if committed {
+            movement.turns += 1;
+        }
+        selection.0 = None;
+    }
+}
+
+fn timer_text(
+    time: Res<Time<Real>>,
+    movement: Res<Movement>,
+    mut labels: Query<&mut Text2d, With<TimerText>>,
+) {
+    let now = time.elapsed().as_millis() as u64;
+    let remaining = movement
+        .drag
+        .as_ref()
+        .map_or(DRAG_MS, |drag| drag.remaining_ms(now));
+    for mut label in &mut labels {
+        let value = format!(
+            "{:.1}s   |   Turns taken: {}",
+            remaining as f32 / 1000.,
+            movement.turns
+        );
+        if label.0 != value {
+            label.0 = value;
+        }
+    }
 }
 
 fn palette(kind: Kind) -> ([f32; 3], &'static [&'static str; 7]) {
@@ -131,13 +199,11 @@ fn render(
     mut commands: Commands,
     game: Res<Game>,
     selection: Res<Selection>,
-    visuals: Query<Entity, With<TileVisual>>,
+    visuals: Query<(Entity, &TileVisual)>,
+    mut previous: Local<Option<(Board, Option<Cell>)>>,
 ) {
     if !game.is_changed() && !selection.is_changed() {
         return;
-    }
-    for entity in &visuals {
-        commands.entity(entity).despawn();
     }
     let board = &game.0;
     let size = cell_size(board);
@@ -146,6 +212,16 @@ fn render(
             x: i % board.width(),
             y: i / board.width(),
         };
+        if previous.as_ref().is_some_and(|(old, selected)| {
+            old.gem(cell) == Some(*gem) && (*selected == Some(cell)) == (selection.0 == Some(cell))
+        }) {
+            continue;
+        }
+        for (entity, visual) in &visuals {
+            if visual.0 == cell {
+                commands.entity(entity).despawn();
+            }
+        }
         let p = cell_position(board, cell);
         let tile_color = if selection.0 == Some(cell) {
             Color::srgb(0.51, 0.39, 0.60)
@@ -155,7 +231,7 @@ fn render(
             Color::srgb(0.13, 0.10, 0.19)
         };
         commands.spawn((
-            TileVisual,
+            TileVisual(cell),
             Sprite::from_color(tile_color, Vec2::splat(size - 2.)),
             Transform::from_xyz(p.x, p.y, 0.),
         ));
@@ -174,7 +250,7 @@ fn render(
                     _ => continue,
                 };
                 commands.spawn((
-                    TileVisual,
+                    TileVisual(cell),
                     Sprite::from_color(color, Vec2::splat(pixel)),
                     Transform::from_xyz(
                         p.x + (x as f32 - 3.) * pixel,
@@ -185,4 +261,5 @@ fn render(
             }
         }
     }
+    *previous = Some((board.clone(), selection.0));
 }
