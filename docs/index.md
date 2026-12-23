@@ -1,7 +1,17 @@
 ---
-title: Home
+title: Gem Titans
+tags: [design]
+date: 2026-12-23
 ---
 
-Project documentation. Every markdown file under `docs/` is built into a static site by [nebula-md](https://github.com/thanoslabs/nebula-md) and published to GitHub Pages on merge to `main` (public repositories only).
+# Gem Titans
 
-Link between pages with Obsidian-style `[[wikilinks]]`.
+A cosmic arcade roguelike gem buster by ThanosLabs.
+
+- [[game-design]] — core mechanics, collection and board crafting, branching stage map.
+- [[visual-style]] — original retro pixel-art direction and gameplay HUD.
+- [[milestones]] — first playable iteration, acceptance criteria and backlog.
+
+These preproduction documents distinguish established design direction from provisional balance and content proposals. Gameplay implementation begins at M0.
+
+Documentation is built by the existing nebula-md workflow for public repositories.
