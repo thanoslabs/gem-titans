@@ -57,6 +57,24 @@ impl Board {
         })
     }
 
+    pub fn from_gems(width: usize, height: usize, cells: Vec<Gem>) -> Option<Self> {
+        if !(3..=12).contains(&width)
+            || !(3..=12).contains(&height)
+            || cells.len() != width * height
+        {
+            return None;
+        }
+        let mut ids = std::collections::HashSet::new();
+        if !cells.iter().all(|gem| ids.insert(gem.id)) {
+            return None;
+        }
+        Some(Self {
+            width,
+            height,
+            cells,
+        })
+    }
+
     pub fn width(&self) -> usize {
         self.width
     }
