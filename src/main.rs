@@ -1,8 +1,10 @@
 use bevy::prelude::*;
 
+mod client;
+
 fn main() {
-    App::new()
-        .insert_resource(ClearColor(Color::srgb(0.09, 0.06, 0.14)))
+    let mut app = App::new();
+    app.insert_resource(ClearColor(Color::srgb(0.09, 0.06, 0.14)))
         .add_plugins(
             DefaultPlugins
                 .set(ImagePlugin::default_nearest())
@@ -17,16 +19,7 @@ fn main() {
                     }),
                     ..default()
                 }),
-        )
-        .add_systems(Startup, setup)
-        .run();
-}
-
-fn setup(mut commands: Commands) {
-    commands.spawn(Camera2d);
-    commands.spawn((
-        Text2d::new("GEM TITANS"),
-        TextFont::from_font_size(48.),
-        TextColor(Color::srgb(0.95, 0.81, 0.49)),
-    ));
+        );
+    client::install(&mut app);
+    app.run();
 }
