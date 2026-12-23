@@ -116,11 +116,11 @@ fn drag_input(
         return;
     };
     if window.focused && !drag.expired(now) && mouse.pressed(MouseButton::Left) {
-        if let Some(cell) = target {
-            if cell != drag.held() {
-                drag.move_to(&mut game.0, cell, now);
-                selection.0 = Some(drag.held());
-            }
+        if let Some(cell) = target
+            && cell != drag.held()
+        {
+            drag.move_to(&mut game.0, cell, now);
+            selection.0 = Some(drag.held());
         }
     } else {
         let committed = drag.swaps() > 0;
@@ -143,7 +143,11 @@ fn timer_text(
         .as_ref()
         .map_or(DRAG_MS, |drag| drag.remaining_ms(now));
     for mut label in &mut labels {
-        let value = format!("{:.1}s   |   Turns taken: {}", remaining as f32 / 1000., movement.turns);
+        let value = format!(
+            "{:.1}s   |   Turns taken: {}",
+            remaining as f32 / 1000.,
+            movement.turns
+        );
         if label.0 != value {
             label.0 = value;
         }
@@ -154,27 +158,39 @@ fn palette(kind: Kind) -> ([f32; 3], &'static [&'static str; 7]) {
     match kind {
         Kind::Ruby => (
             [0.86, 0.24, 0.40],
-            &["..###..", ".#+++#.", "#++ooo#", "#+oooo#", "#ooooo#", ".#ooo#.", "..###.."],
+            &[
+                "..###..", ".#+++#.", "#++ooo#", "#+oooo#", "#ooooo#", ".#ooo#.", "..###..",
+            ],
         ),
         Kind::Sapphire => (
             [0.28, 0.52, 0.89],
-            &[".#####.", "#+++oo#", "#++ooo#", "#ooooo#", "#ooooo#", "#ooooo#", ".#####."],
+            &[
+                ".#####.", "#+++oo#", "#++ooo#", "#ooooo#", "#ooooo#", "#ooooo#", ".#####.",
+            ],
         ),
         Kind::Emerald => (
             [0.23, 0.74, 0.48],
-            &["..###..", ".#+++#.", "#+oooo#", "#ooooo#", "#ooooo#", ".#ooo#.", "..###.."],
+            &[
+                "..###..", ".#+++#.", "#+oooo#", "#ooooo#", "#ooooo#", ".#ooo#.", "..###..",
+            ],
         ),
         Kind::Amethyst => (
             [0.64, 0.39, 0.89],
-            &["...#...", "..#+#..", "..#o#..", ".#+oo#.", ".#ooo#.", "#ooooo#", "#######"],
+            &[
+                "...#...", "..#+#..", "..#o#..", ".#+oo#.", ".#ooo#.", "#ooooo#", "#######",
+            ],
         ),
         Kind::Topaz => (
             [0.95, 0.77, 0.26],
-            &["...#...", "..#+#..", ".#++o#.", "#+oooo#", ".#ooo#.", "..#o#..", "...#..."],
+            &[
+                "...#...", "..#+#..", ".#++o#.", "#+oooo#", ".#ooo#.", "..#o#..", "...#...",
+            ],
         ),
         Kind::Amber => (
             [0.93, 0.49, 0.22],
-            &["..###..", ".#+++#.", ".#ooo#.", "#ooooo#", "#ooooo#", ".#ooo#.", "..###.."],
+            &[
+                "..###..", ".#+++#.", ".#ooo#.", "#ooooo#", "#ooooo#", ".#ooo#.", "..###..",
+            ],
         ),
     }
 }
@@ -197,8 +213,7 @@ fn render(
             y: i / board.width(),
         };
         if previous.as_ref().is_some_and(|(old, selected)| {
-            old.gem(cell) == Some(*gem)
-                && (*selected == Some(cell)) == (selection.0 == Some(cell))
+            old.gem(cell) == Some(*gem) && (*selected == Some(cell)) == (selection.0 == Some(cell))
         }) {
             continue;
         }
@@ -210,7 +225,7 @@ fn render(
         let p = cell_position(board, cell);
         let tile_color = if selection.0 == Some(cell) {
             Color::srgb(0.51, 0.39, 0.60)
-        } else if (cell.x + cell.y) % 2 == 0 {
+        } else if (cell.x + cell.y).is_multiple_of(2) {
             Color::srgb(0.17, 0.13, 0.24)
         } else {
             Color::srgb(0.13, 0.10, 0.19)
