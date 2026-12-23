@@ -2,11 +2,11 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use gem_titans::{
     board::{Board, Cell, Kind},
     movement::Drag,
-    resolution::{Generator, resolve},
+    trial::{DRAG_MS, Outcome, TARGET_SCORE, Trial},
 };
 
 #[derive(Resource)]
-struct Game(Board, Generator);
+struct Game(Trial);
 
 #[derive(Resource, Default)]
 struct Selection(Option<Cell>);
@@ -17,28 +17,30 @@ struct TileVisual(Cell);
 #[derive(Resource, Default)]
 struct Movement {
     drag: Option<Drag>,
-    turns: u32,
-    last_waves: usize,
-    last_combos: usize,
 }
 
 #[derive(Component)]
 struct TimerText;
 
-const DRAG_MS: u64 = 5000;
+#[derive(Component)]
+struct ScoreText;
+
+#[derive(Resource)]
+struct Seed(u64);
 
 const BOARD_CENTER: Vec2 = Vec2::new(25., 15.);
 const BOARD_EXTENT: f32 = 448.;
 
 pub fn install(app: &mut App) {
-    app.insert_resource(Game(
-        Board::new(8, 8).expect("valid board size"),
-        Generator::new(42, 64),
-    ))
-    .init_resource::<Selection>()
-    .init_resource::<Movement>()
-    .add_systems(Startup, setup)
-    .add_systems(Update, (drag_input, render, timer_text).chain());
+    app.insert_resource(Game(Trial::new(8, 8, 42).expect("valid starting trial")))
+        .insert_resource(Seed(42))
+        .init_resource::<Selection>()
+        .init_resource::<Movement>()
+        .add_systems(Startup, setup)
+        .add_systems(
+            Update,
+            (restart, drag_input, render, timer_text, score_text).chain(),
+        );
 }
 
 fn setup(mut commands: Commands) {
@@ -53,6 +55,16 @@ fn setup(mut commands: Commands) {
         },
         TextColor(Color::srgb(0.50, 0.85, 0.70)),
         Transform::from_xyz(25., 268., 5.),
+    ));
+    commands.spawn((
+        ScoreText,
+        Text2d::new(""),
+        TextFont {
+            font_size: 21.,
+            ..default()
+        },
+        TextColor(Color::srgb(0.95, 0.81, 0.55)),
+        Transform::from_xyz(-337., 35., 5.),
     ));
     label(&mut commands, "COLOSSUS", 350., 235., 19.);
     label(&mut commands, "RELICS", 350., 140., 18.);
@@ -113,9 +125,9 @@ fn drag_input(
     let target = window
         .cursor_position()
         .and_then(|p| camera.viewport_to_world_2d(transform, p).ok())
-        .and_then(|p| cell_at(&game.0, p));
+        .and_then(|p| cell_at(game.0.board(), p));
     if mouse.just_pressed(MouseButton::Left) && window.focused {
-        movement.drag = target.and_then(|cell| Drag::begin(&game.0, cell, DRAG_MS));
+        movement.drag = target.and_then(|cell| game.0.begin_drag(cell));
         selection.0 = movement.drag.as_ref().map(Drag::held);
     }
     let Some(drag) = movement.drag.as_mut() else {
@@ -125,22 +137,12 @@ fn drag_input(
         if let Some(cell) = target
             && cell != drag.held()
         {
-            drag.move_to(&mut game.0, cell, now);
+            game.0.move_drag(drag, cell, now);
             selection.0 = Some(drag.held());
         }
     } else {
-        let committed = drag.swaps() > 0;
-        movement.drag = None;
-        if committed {
-            movement.turns += 1;
-            let Game(board, generator) = &mut *game;
-            let outcome = resolve(board, 100, |gems| generator.refill(gems));
-            movement.last_waves = outcome.waves.len();
-            movement.last_combos = outcome.waves.iter().map(|w| w.formations.len()).sum();
-            if outcome.capped {
-                // M4 replaces this temporary recovery with finite-pool repair.
-                *board = Board::new(8, 8).expect("valid board size");
-            }
+        if let Some(drag) = movement.drag.take() {
+            game.0.finish_drag(drag);
         }
         selection.0 = None;
     }
@@ -157,13 +159,7 @@ fn timer_text(
         .as_ref()
         .map_or(DRAG_MS, |drag| drag.remaining_ms(now));
     for mut label in &mut labels {
-        let value = format!(
-            "{:.1}s | Turns: {} | Chains: {} | Combos: {}",
-            remaining as f32 / 1000.,
-            movement.turns,
-            movement.last_waves,
-            movement.last_combos,
-        );
+        let value = format!("MOVE TIME  {:.1}s", remaining as f32 / 1000.);
         if label.0 != value {
             label.0 = value;
         }
@@ -221,7 +217,7 @@ fn render(
     if !game.is_changed() && !selection.is_changed() {
         return;
     }
-    let board = &game.0;
+    let board = game.0.board();
     let size = cell_size(board);
     for (i, gem) in board.gems().iter().enumerate() {
         let cell = Cell {
@@ -278,4 +274,48 @@ fn render(
         }
     }
     *previous = Some((board.clone(), selection.0));
+}
+
+fn restart(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut seed: ResMut<Seed>,
+    mut game: ResMut<Game>,
+    mut movement: ResMut<Movement>,
+    mut selection: ResMut<Selection>,
+) {
+    if keys.just_pressed(KeyCode::KeyR) {
+        seed.0 = seed.0.wrapping_add(1);
+        if let Some(trial) = Trial::new(8, 8, seed.0) {
+            game.0 = trial;
+            movement.drag = None;
+            selection.0 = None;
+        }
+    }
+}
+
+fn score_text(game: Res<Game>, mut labels: Query<&mut Text2d, With<ScoreText>>) {
+    if !game.is_changed() {
+        return;
+    }
+    let trial = &game.0;
+    let status = match trial.outcome {
+        Outcome::Playing => "Drag to match",
+        Outcome::Won => "TRIAL CLEARED!",
+        Outcome::Lost => "TRIAL FAILED",
+        Outcome::InvalidBoard => "BOARD BLOCKED",
+    };
+    let combos: usize = trial.last.waves.iter().map(|w| w.formations.len()).sum();
+    let value = format!(
+        "TARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: New trial",
+        TARGET_SCORE,
+        trial.score,
+        trial.turns_left,
+        trial.last_score,
+        trial.last.waves.len(),
+        combos,
+        status
+    );
+    for mut label in &mut labels {
+        label.0 = value.clone();
+    }
 }
