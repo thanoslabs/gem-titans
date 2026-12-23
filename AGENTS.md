@@ -59,3 +59,7 @@ GitHub template repository for bootstrapping `thanoslabs` projects. Provides Ren
 - `.github/workflows/docs.yaml` calls nebula-md's reusable workflow (`thanoslabs/nebula-md/.github/workflows/deploy.yml`) on pushes to `main` that touch `docs/`. Generation happens in CI only — do not commit built HTML.
 - Deployment to GitHub Pages runs only when the repository is **public**; private repos skip the job. Public repos must set **Settings → Pages → Source** to **GitHub Actions**.
 - Pages are Obsidian-flavoured markdown: YAML frontmatter (`title`, `tags`, `date`), `[[wikilinks]]` between pages, and callouts. `docs/index.md` is the site's landing page.
+
+## Gem Titans implementation
+
+Use Rust and Bevy; pin Rust in `.tool-versions`. Keep deterministic simulation in the library without a Bevy dependency (`cargo test --no-default-features`). Presentation belongs in the client. Run formatting, Clippy, native tests/build and WASM build before merge. Follow the agreed game design and milestone docs; tune only provisional parameters. All changes via reviewed PRs.

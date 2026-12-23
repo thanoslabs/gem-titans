@@ -1,0 +1,23 @@
+[package]
+name = "gem-titans"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+
+[features]
+default = ["client"]
+client = ["dep:bevy"]
+
+[dependencies]
+bevy = { version = "=0.16.1", optional = true, default-features = false, features = ["bevy_asset", "bevy_log", "bevy_color", "bevy_core_pipeline", "bevy_render", "bevy_sprite", "bevy_window", "bevy_winit", "bevy_text", "default_font", "png"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy = { version = "=0.16.1", optional = true, default-features = false, features = ["multi_threaded", "x11"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { version = "=0.16.1", optional = true, default-features = false, features = ["webgl2"] }
+
+[[bin]]
+name = "gem-titans"
+path = "src/main.rs"
+required-features = ["client"]
