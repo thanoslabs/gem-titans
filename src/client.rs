@@ -2,10 +2,11 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use gem_titans::{
     board::{Board, Cell, Kind},
     movement::Drag,
+    resolution::{Generator, resolve},
 };
 
 #[derive(Resource)]
-struct Game(Board);
+struct Game(Board, Generator);
 
 #[derive(Resource, Default)]
 struct Selection(Option<Cell>);
@@ -17,6 +18,8 @@ struct TileVisual(Cell);
 struct Movement {
     drag: Option<Drag>,
     turns: u32,
+    last_waves: usize,
+    last_combos: usize,
 }
 
 #[derive(Component)]
@@ -28,7 +31,10 @@ const BOARD_CENTER: Vec2 = Vec2::new(25., 15.);
 const BOARD_EXTENT: f32 = 448.;
 
 pub fn install(app: &mut App) {
-    app.insert_resource(Game(Board::new(8, 8).expect("valid board size")))
+    app.insert_resource(Game(
+        Board::new(8, 8).expect("valid board size"),
+        Generator::new(42, 64),
+    ))
         .init_resource::<Selection>()
         .init_resource::<Movement>()
         .add_systems(Startup, setup)
@@ -127,6 +133,14 @@ fn drag_input(
         movement.drag = None;
         if committed {
             movement.turns += 1;
+            let Game(board, generator) = &mut *game;
+            let outcome = resolve(board, 100, |gems| generator.refill(gems));
+            movement.last_waves = outcome.waves.len();
+            movement.last_combos = outcome.waves.iter().map(|w| w.formations.len()).sum();
+            if outcome.capped {
+                // M4 replaces this temporary recovery with finite-pool repair.
+                *board = Board::new(8, 8).expect("valid board size");
+            }
         }
         selection.0 = None;
     }
@@ -143,7 +157,13 @@ fn timer_text(
         .as_ref()
         .map_or(DRAG_MS, |drag| drag.remaining_ms(now));
     for mut label in &mut labels {
-        let value = format!("{:.1}s   |   Turns taken: {}", remaining as f32 / 1000., movement.turns);
+        let value = format!(
+            "{:.1}s | Turns: {} | Chains: {} | Combos: {}",
+            remaining as f32 / 1000.,
+            movement.turns,
+            movement.last_waves,
+            movement.last_combos,
+        );
         if label.0 != value {
             label.0 = value;
         }
