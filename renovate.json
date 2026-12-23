@@ -11,9 +11,8 @@
   "prHourlyLimit": 2,
   "enabledManagers": [
     "asdf",
-    "docker-compose",
-    "github-actions",
-    "gomod"
+    "cargo",
+    "github-actions"
   ],
   "packageRules": [
     {
@@ -34,23 +33,6 @@
     },
     {
       "matchDatasources": [
-        "docker"
-      ],
-      "commitMessageTopic": "docker {{depName}}",
-      "matchUpdateTypes": [
-        "major",
-        "minor",
-        "patch"
-      ],
-      "semanticCommitType": "chore",
-      "semanticCommitScope": "docker",
-      "bumpVersion": "patch",
-      "addLabels": [
-        "docker"
-      ]
-    },
-    {
-      "matchDatasources": [
         "github-actions"
       ],
       "commitMessageTopic": "github action {{depName}}",
@@ -63,22 +45,6 @@
       "semanticCommitScope": "ci",
       "addLabels": [
         "ci"
-      ]
-    },
-    {
-      "matchDatasources": [
-        "gomod"
-      ],
-      "commitMessageTopic": "go module {{depName}}",
-      "matchUpdateTypes": [
-        "major",
-        "minor",
-        "patch"
-      ],
-      "semanticCommitType": "chore",
-      "semanticCommitScope": "deps",
-      "addLabels": [
-        "go"
       ]
     },
     {
