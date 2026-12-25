@@ -2,6 +2,7 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use gem_titans::{
     board::{Board, Cell, Kind},
     movement::Drag,
+    relic::Relic,
     trial::{Outcome, Trial},
 };
 
@@ -49,6 +50,9 @@ struct Slide {
 #[derive(Component)]
 struct CascadeText;
 
+#[derive(Component)]
+struct RelicText;
+
 const BOARD_CENTER: Vec2 = Vec2::new(25., 15.);
 const BOARD_EXTENT: f32 = 448.;
 
@@ -63,6 +67,7 @@ pub fn install(app: &mut App) {
             Update,
             (
                 restart,
+                relic_input,
                 drag_input,
                 advance_playback,
                 render,
@@ -70,6 +75,7 @@ pub fn install(app: &mut App) {
                 timer_text,
                 score_text,
                 cascade_text,
+                relic_text,
             )
                 .chain(),
         );
@@ -100,6 +106,16 @@ fn setup(mut commands: Commands) {
     ));
     label(&mut commands, "COLOSSUS", 350., 235., 19.);
     label(&mut commands, "RELICS", 350., 140., 18.);
+    commands.spawn((
+        RelicText,
+        Text2d::new(""),
+        TextFont {
+            font_size: 13.,
+            ..default()
+        },
+        TextColor(Color::srgb(0.78, 0.72, 0.92)),
+        Transform::from_xyz(354., -25., 5.),
+    ));
     label(&mut commands, "CONSUMABLES", 25., -250., 15.);
     commands.spawn((
         CascadeText,
@@ -209,7 +225,7 @@ fn timer_text(
     let remaining = movement
         .drag
         .as_ref()
-        .map_or(game.0.stage.drag_ms, |drag| drag.remaining_ms(now));
+        .map_or(game.0.drag_ms(), |drag| drag.remaining_ms(now));
     for mut label in &mut labels {
         let value = format!("MOVE TIME  {:.1}s", remaining as f32 / 1000.);
         if label.0 != value {
@@ -259,6 +275,58 @@ fn palette(kind: Kind) -> ([f32; 3], &'static [&'static str; 7]) {
     }
 }
 
+fn relic_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    playback: Res<Playback>,
+    movement: Res<Movement>,
+    mut game: ResMut<Game>,
+) {
+    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() {
+        return;
+    }
+    for (key, relic) in [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+    ].into_iter().zip(Relic::ALL) {
+        if keys.just_pressed(key) {
+            game.0.toggle_relic(relic);
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyQ) {
+        game.0.rotate_relics();
+    }
+}
+
+fn relic_text(game: Res<Game>, mut labels: Query<&mut Text2d, With<RelicText>>) {
+    if !game.is_changed() {
+        return;
+    }
+    let equipped = game.0.relics().equipped();
+    let mut value = String::new();
+    for (index, relic) in Relic::ALL.into_iter().enumerate() {
+        let slot = equipped.iter().position(|&r| r == relic);
+        let marker = slot.map_or("-".into(), |i| format!("#{}", i + 1));
+        value.push_str(&format!(
+            "{}  {}  {}\n{}\n\n",
+            index + 1,
+            marker,
+            relic.name(),
+            relic.description()
+        ));
+    }
+    value.push_str(if game.0.can_edit_build() {
+        "1-5: Equip / remove\nQ: Rotate order"
+    } else {
+        "Build locked for trial"
+    });
+    for mut label in &mut labels {
+        label.0 = value.clone();
+    }
+}
+
 fn advance_playback(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -292,7 +360,7 @@ fn cascade_text(
     let value = if playback.active {
         let depth = playback.frame();
         let wave = &game.0.last.waves[depth];
-        format!("CHAIN {}  +{}", depth + 1, game.0.stage.wave_score(wave, depth))
+        format!("CHAIN {}  +{}", depth + 1, game.0.wave_score(wave, depth))
     } else if playback.fast {
         "F: Normal animations".into()
     } else {

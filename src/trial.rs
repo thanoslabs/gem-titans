@@ -1,6 +1,7 @@
 use crate::{
     board::{Board, Cell, Gem, Kind},
     movement::Drag,
+    relic::{Relic, Relics},
     resolution::{FormationKind, Resolution, Rng, has_simple_match, resolve},
 };
 
@@ -147,6 +148,7 @@ pub struct Trial {
     board: Board,
     pool: Pool,
     pub stage: Stage,
+    relics: Relics,
     pub score: u64,
     pub turns_left: u32,
     pub outcome: Outcome,
@@ -186,6 +188,7 @@ impl Trial {
             board,
             pool,
             stage,
+            relics: Relics::default(),
             score: 0,
             turns_left: stage.turns,
             outcome: Outcome::Playing,
@@ -208,13 +211,42 @@ impl Trial {
             .copied()
             .collect();
         gems.sort_by_key(|gem| gem.id);
-        Self::from_collection(
+        let mut next = Self::from_collection(
             self.board.width(),
             self.board.height(),
             seed,
             Stage::for_number(self.stage.number.saturating_add(1)),
             gems,
-        )
+        )?;
+        next.relics = self.relics.clone();
+        Some(next)
+    }
+
+    pub fn relics(&self) -> &Relics {
+        &self.relics
+    }
+
+    pub fn can_edit_build(&self) -> bool {
+        self.outcome == Outcome::Won
+            || (self.outcome == Outcome::Playing && self.turns_left == self.stage.turns)
+    }
+
+    pub fn toggle_relic(&mut self, relic: Relic) -> bool {
+        self.can_edit_build() && self.relics.toggle(relic)
+    }
+
+    pub fn rotate_relics(&mut self) {
+        if self.can_edit_build() {
+            self.relics.rotate();
+        }
+    }
+
+    pub fn drag_ms(&self) -> u64 {
+        self.relics.drag_ms(self.stage.drag_ms)
+    }
+
+    pub fn wave_score(&self, wave: &crate::resolution::Wave, depth: usize) -> u64 {
+        self.relics.score(self.stage.wave_score(wave, depth), wave, depth)
     }
 
     pub fn board(&self) -> &Board {
@@ -240,7 +272,7 @@ impl Trial {
         if self.outcome != Outcome::Playing {
             return None;
         }
-        Drag::begin(&self.board, cell, self.stage.drag_ms)
+        Drag::begin(&self.board, cell, self.drag_ms())
     }
 
     pub fn move_drag(&mut self, drag: &mut Drag, target: Cell, now: u64) {
@@ -258,7 +290,7 @@ impl Trial {
             self.pool.refill(cleared)
         });
         self.last_score = self.last.waves.iter().enumerate().fold(0_u64, |total, (depth, wave)| {
-            total.saturating_add(self.stage.wave_score(wave, depth))
+            total.saturating_add(self.wave_score(wave, depth))
         });
         self.score = self.score.saturating_add(self.last_score);
         if self.score >= self.stage.target {
