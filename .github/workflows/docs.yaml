@@ -1,33 +1,91 @@
-name: Docs
-
-# Builds the markdown site in docs/ with nebula-md (https://github.com/thanoslabs/nebula-md)
-# and deploys it to GitHub Pages. Pages deploys only run for public repositories.
+name: Web demo and docs
 on:
   push:
     branches: [main]
-    paths:
-      - "docs/**"
-      - ".github/workflows/docs.yaml"
+  pull_request:
   workflow_dispatch:
 
-# Only one Pages deployment at a time; let an in-flight deploy finish.
-concurrency:
-  group: pages
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
-  docs:
-    # Private repos skip publishing (GitHub Pages on private repos needs a paid plan
-    # and would expose internal docs publicly on free plans).
-    if: ${{ !github.event.repository.private }}
-    # TODO(project): pin to a commit SHA or tag once nebula-md publishes releases.
-    uses: thanoslabs/nebula-md/.github/workflows/deploy.yml@main
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust
+        run: |
+          version=$(awk '$1 == "rust" {print $2}' .tool-versions)
+          rustup toolchain install "$version" --profile minimal
+          rustup override set "$version"
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: browser
+      - name: Install pinned Trunk
+        run: |
+          version=$(awk '$1 == "trunk" {print $2}' .tool-versions)
+          cargo install trunk --version "$version" --locked
+      - name: Build playable WASM bundle
+        run: |
+          trunk build --release --public-url ./
+          git rev-parse HEAD > dist/version.txt
+          test -f dist/index.html
+          find dist -name '*.wasm' -print -quit | grep -q .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gem-titans-browser
+          path: dist
+          if-no-files-found: error
+
+  pages:
+    needs: browser
+    # Never expose a private repository via Pages automatically.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
+    runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       pages: write
       id-token: write
-    with:
-      vault_repo: ${{ github.repository }}
-      vault_directory: docs/
-      output_directory: output/
-      site_name: ${{ github.event.repository.name }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout nebula docs generator
+        uses: actions/checkout@v4
+        with:
+          repository: thanoslabs/nebula-md
+          path: nebula
+          sparse-checkout: |
+            src/
+            .env.example
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: nebula/src/go.mod
+          cache-dependency-path: nebula/src/go.sum
+      - name: Build existing docs site
+        run: |
+          cp -r docs nebula/vault
+          cd nebula
+          (cd src && CGO_ENABLED=0 go build -buildvcs=false -o nebula .)
+          ./src/nebula
+        env:
+          NEBULA_SITE_NAME: Gem Titans
+          NEBULA_INPUT: vault
+          NEBULA_OUTPUT: output
+          NEBULA_CLEAN_URLS: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: gem-titans-browser
+          path: nebula/output/play
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: nebula/output
+      - uses: actions/deploy-pages@v4
+        id: deployment
