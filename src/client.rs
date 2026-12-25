@@ -151,6 +151,8 @@ fn cell_at(board: &Board, position: Vec2) -> Option<Cell> {
     })
 }
 
+// Bevy injects each resource/query independently into this input system.
+#[allow(clippy::too_many_arguments)]
 fn drag_input(
     mouse: Res<ButtonInput<MouseButton>>,
     time: Res<Time<Real>>,
