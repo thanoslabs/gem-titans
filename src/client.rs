@@ -2,7 +2,8 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use gem_titans::{
     board::{Board, Cell, Kind},
     movement::Drag,
-    trial::{DRAG_MS, Outcome, TARGET_SCORE, Trial},
+    relic::Relic,
+    trial::{CollectionEdit, Outcome, Trial},
 };
 
 #[derive(Resource)]
@@ -28,6 +29,40 @@ struct ScoreText;
 #[derive(Resource)]
 struct Seed(u64);
 
+#[derive(Resource, Default)]
+struct Playback {
+    elapsed: f32,
+    active: bool,
+    fast: bool,
+}
+
+impl Playback {
+    fn frame(&self) -> usize {
+        (self.elapsed / 0.38) as usize
+    }
+}
+
+#[derive(Component)]
+struct Slide {
+    target: Vec3,
+}
+
+#[derive(Component)]
+struct CascadeText;
+
+#[derive(Component)]
+struct RelicText;
+
+#[derive(Component)]
+struct PoolText;
+
+#[derive(Resource, Default)]
+struct Crafting {
+    source: usize,
+    destination: usize,
+    message: String,
+}
+
 const BOARD_CENTER: Vec2 = Vec2::new(25., 15.);
 const BOARD_EXTENT: f32 = 448.;
 
@@ -36,10 +71,26 @@ pub fn install(app: &mut App) {
         .insert_resource(Seed(42))
         .init_resource::<Selection>()
         .init_resource::<Movement>()
+        .init_resource::<Playback>()
+        .init_resource::<Crafting>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (restart, drag_input, render, timer_text, score_text).chain(),
+            (
+                restart,
+                relic_input,
+                craft_input,
+                drag_input,
+                advance_playback,
+                render,
+                slide,
+                timer_text,
+                score_text,
+                cascade_text,
+                relic_text,
+                pool_text,
+            )
+                .chain(),
         );
 }
 
@@ -60,15 +111,45 @@ fn setup(mut commands: Commands) {
         ScoreText,
         Text2d::new(""),
         TextFont {
-            font_size: 21.,
+            font_size: 15.,
             ..default()
         },
         TextColor(Color::srgb(0.95, 0.81, 0.55)),
-        Transform::from_xyz(-337., 35., 5.),
+        Transform::from_xyz(-337., 90., 5.),
     ));
     label(&mut commands, "COLOSSUS", 350., 235., 19.);
     label(&mut commands, "RELICS", 350., 140., 18.);
+    commands.spawn((
+        RelicText,
+        Text2d::new(""),
+        TextFont {
+            font_size: 13.,
+            ..default()
+        },
+        TextColor(Color::srgb(0.78, 0.72, 0.92)),
+        Transform::from_xyz(354., -25., 5.),
+    ));
+    commands.spawn((
+        PoolText,
+        Text2d::new(""),
+        TextFont {
+            font_size: 12.,
+            ..default()
+        },
+        TextColor(Color::srgb(0.78, 0.72, 0.92)),
+        Transform::from_xyz(-337., -215., 5.),
+    ));
     label(&mut commands, "CONSUMABLES", 25., -250., 15.);
+    commands.spawn((
+        CascadeText,
+        Text2d::new(""),
+        TextFont {
+            font_size: 23.,
+            ..default()
+        },
+        TextColor(Color::srgb(1., 0.78, 0.38)),
+        Transform::from_xyz(25., -283., 5.),
+    ));
 }
 
 fn label(commands: &mut Commands, text: &str, x: f32, y: f32, size: f32) {
@@ -109,6 +190,8 @@ fn cell_at(board: &Board, position: Vec2) -> Option<Cell> {
     })
 }
 
+// Bevy injects each resource/query independently into this input system.
+#[allow(clippy::too_many_arguments)]
 fn drag_input(
     mouse: Res<ButtonInput<MouseButton>>,
     time: Res<Time<Real>>,
@@ -117,7 +200,11 @@ fn drag_input(
     mut game: ResMut<Game>,
     mut selection: ResMut<Selection>,
     mut movement: ResMut<Movement>,
+    mut playback: ResMut<Playback>,
 ) {
+    if playback.active {
+        return;
+    }
     let (Ok(window), Ok((camera, transform))) = (windows.single(), cameras.single()) else {
         return;
     };
@@ -142,13 +229,19 @@ fn drag_input(
         }
     } else {
         if let Some(drag) = movement.drag.take() {
+            let committed = drag.swaps() > 0;
             game.0.finish_drag(drag);
+            if committed && !game.0.last.waves.is_empty() {
+                playback.elapsed = 0.;
+                playback.active = true;
+            }
         }
         selection.0 = None;
     }
 }
 
 fn timer_text(
+    game: Res<Game>,
     time: Res<Time<Real>>,
     movement: Res<Movement>,
     mut labels: Query<&mut Text2d, With<TimerText>>,
@@ -157,7 +250,7 @@ fn timer_text(
     let remaining = movement
         .drag
         .as_ref()
-        .map_or(DRAG_MS, |drag| drag.remaining_ms(now));
+        .map_or(game.0.drag_ms(), |drag| drag.remaining_ms(now));
     for mut label in &mut labels {
         let value = format!("MOVE TIME  {:.1}s", remaining as f32 / 1000.);
         if label.0 != value {
@@ -207,26 +300,211 @@ fn palette(kind: Kind) -> ([f32; 3], &'static [&'static str; 7]) {
     }
 }
 
+fn craft_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    playback: Res<Playback>,
+    movement: Res<Movement>,
+    seed: Res<Seed>,
+    mut crafting: ResMut<Crafting>,
+    mut game: ResMut<Game>,
+) {
+    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() {
+        return;
+    }
+    if keys.just_pressed(KeyCode::KeyZ) {
+        crafting.source = (crafting.source + 1) % Kind::ALL.len();
+    }
+    if keys.just_pressed(KeyCode::KeyX) {
+        crafting.destination = (crafting.destination + 1) % Kind::ALL.len();
+    }
+    let from = Kind::ALL[crafting.source];
+    let to = Kind::ALL[crafting.destination];
+    for (key, edit) in [
+        (KeyCode::KeyB, CollectionEdit::Remove(from)),
+        (KeyCode::KeyC, CollectionEdit::Convert(from, to)),
+        (KeyCode::KeyV, CollectionEdit::Duplicate(from)),
+        (KeyCode::KeyN, CollectionEdit::Acquire(from)),
+    ] {
+        if keys.just_pressed(key) {
+            crafting.message = if game.0.craft(edit, seed.0.wrapping_add(1)) {
+                "Collection updated".into()
+            } else {
+                "Pool limit / invalid edit".into()
+            };
+        }
+    }
+}
+
+fn pool_text(
+    game: Res<Game>,
+    crafting: Res<Crafting>,
+    mut labels: Query<&mut Text2d, With<PoolText>>,
+) {
+    if !game.is_changed() && !crafting.is_changed() {
+        return;
+    }
+    let [r, s, e, a, t, o] = game.0.composition();
+    let value = format!(
+        "COLLECTION {}\nRuby {r}  Sapphire {s}\nEmerald {e}  Amethyst {a}\nTopaz {t}  Amber {o}\n\nZ: {:?}  X: {:?}\nB remove  C convert\nV duplicate  N acquire\n{}",
+        r + s + e + a + t + o,
+        Kind::ALL[crafting.source],
+        Kind::ALL[crafting.destination],
+        if game.0.can_edit_build() {
+            crafting.message.as_str()
+        } else {
+            "Crafting locked"
+        }
+    );
+    for mut label in &mut labels {
+        label.0 = value.clone();
+    }
+}
+
+fn relic_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    playback: Res<Playback>,
+    movement: Res<Movement>,
+    mut game: ResMut<Game>,
+) {
+    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() {
+        return;
+    }
+    for (key, relic) in [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+    ]
+    .into_iter()
+    .zip(Relic::ALL)
+    {
+        if keys.just_pressed(key) {
+            game.0.toggle_relic(relic);
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyQ) {
+        game.0.rotate_relics();
+    }
+}
+
+fn relic_text(game: Res<Game>, mut labels: Query<&mut Text2d, With<RelicText>>) {
+    if !game.is_changed() {
+        return;
+    }
+    let equipped = game.0.relics().equipped();
+    let mut value = String::new();
+    for (index, relic) in Relic::ALL.into_iter().enumerate() {
+        let slot = equipped.iter().position(|&r| r == relic);
+        let marker = slot.map_or("-".into(), |i| format!("#{}", i + 1));
+        value.push_str(&format!(
+            "{}  {}  {}\n{}\n\n",
+            index + 1,
+            marker,
+            relic.name(),
+            relic.description()
+        ));
+    }
+    value.push_str(if game.0.can_edit_build() {
+        "1-5: Equip / remove\nQ: Rotate order"
+    } else {
+        "Build locked for trial"
+    });
+    for mut label in &mut labels {
+        label.0 = value.clone();
+    }
+}
+
+fn advance_playback(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    game: Res<Game>,
+    mut playback: ResMut<Playback>,
+) {
+    if keys.just_pressed(KeyCode::KeyF) {
+        playback.fast = !playback.fast;
+    }
+    if playback.active {
+        let speed = if playback.fast { 3. } else { 1. };
+        playback.elapsed += time.delta_secs() * speed;
+        if playback.frame() >= game.0.last.waves.len() {
+            playback.active = false;
+        }
+    }
+}
+
+fn slide(time: Res<Time>, mut sprites: Query<(&Slide, &mut Transform)>) {
+    let amount = (time.delta_secs() * 24.).min(1.);
+    for (slide, mut transform) in &mut sprites {
+        transform.translation = transform.translation.lerp(slide.target, amount);
+    }
+}
+
+fn cascade_text(
+    game: Res<Game>,
+    playback: Res<Playback>,
+    mut labels: Query<&mut Text2d, With<CascadeText>>,
+) {
+    let value = if playback.active {
+        let depth = playback.frame();
+        let wave = &game.0.last.waves[depth];
+        format!("CHAIN {}  +{}", depth + 1, game.0.wave_score(wave, depth))
+    } else if playback.fast {
+        "F: Normal animations".into()
+    } else {
+        "F: Fast animations".into()
+    };
+    for mut label in &mut labels {
+        if label.0 != value {
+            label.0 = value.clone();
+        }
+    }
+}
+
+struct RenderFrame(Board, Option<Cell>, Vec<usize>);
+
 fn render(
     mut commands: Commands,
     game: Res<Game>,
     selection: Res<Selection>,
     visuals: Query<(Entity, &TileVisual)>,
-    mut previous: Local<Option<(Board, Option<Cell>)>>,
+    playback: Res<Playback>,
+    mut previous: Local<Option<RenderFrame>>,
 ) {
-    if !game.is_changed() && !selection.is_changed() {
+    let mut marked = Vec::new();
+    let board = if playback.active {
+        let wave = &game.0.last.waves[playback.frame()];
+        if playback.elapsed % 0.38 < 0.16 {
+            marked.extend(wave.formations.iter().flat_map(|f| f.cells.iter().copied()));
+            &wave.before
+        } else {
+            &wave.after
+        }
+    } else {
+        game.0.board()
+    };
+    if previous
+        .as_ref()
+        .is_some_and(|RenderFrame(old, selected, marks)| {
+            old == board && *selected == selection.0 && *marks == marked
+        })
+    {
         return;
     }
-    let board = game.0.board();
     let size = cell_size(board);
     for (i, gem) in board.gems().iter().enumerate() {
         let cell = Cell {
             x: i % board.width(),
             y: i / board.width(),
         };
-        if previous.as_ref().is_some_and(|(old, selected)| {
-            old.gem(cell) == Some(*gem) && (*selected == Some(cell)) == (selection.0 == Some(cell))
-        }) {
+        if previous
+            .as_ref()
+            .is_some_and(|RenderFrame(old, selected, marks)| {
+                old.gem(cell) == Some(*gem)
+                    && (*selected == Some(cell)) == (selection.0 == Some(cell))
+                    && marks.contains(&i) == marked.contains(&i)
+            })
+        {
             continue;
         }
         for (entity, visual) in &visuals {
@@ -235,7 +513,9 @@ fn render(
             }
         }
         let p = cell_position(board, cell);
-        let tile_color = if selection.0 == Some(cell) {
+        let tile_color = if marked.contains(&i) {
+            Color::srgb(0.95, 0.80, 0.48)
+        } else if selection.0 == Some(cell) {
             Color::srgb(0.51, 0.39, 0.60)
         } else if (cell.x + cell.y).is_multiple_of(2) {
             Color::srgb(0.17, 0.13, 0.24)
@@ -247,6 +527,20 @@ fn render(
             Sprite::from_color(tile_color, Vec2::splat(size - 2.)),
             Transform::from_xyz(p.x, p.y, 0.),
         ));
+        let origin = previous.as_ref().map_or(p, |RenderFrame(old, _, _)| {
+            old.gems()
+                .iter()
+                .position(|g| g.id == gem.id)
+                .map_or(p + Vec2::Y * size, |index| {
+                    cell_position(
+                        old,
+                        Cell {
+                            x: index % old.width(),
+                            y: index / old.width(),
+                        },
+                    )
+                })
+        });
         let (rgb, pattern) = palette(gem.kind);
         let pixel = (size * 0.72 / 7.).floor();
         for (y, row) in pattern.iter().enumerate() {
@@ -261,19 +555,19 @@ fn render(
                     b'o' => Color::srgb(rgb[0], rgb[1], rgb[2]),
                     _ => continue,
                 };
+                let offset = Vec2::new((x as f32 - 3.) * pixel, (3. - y as f32) * pixel);
                 commands.spawn((
                     TileVisual(cell),
                     Sprite::from_color(color, Vec2::splat(pixel)),
-                    Transform::from_xyz(
-                        p.x + (x as f32 - 3.) * pixel,
-                        p.y + (3. - y as f32) * pixel,
-                        1.,
-                    ),
+                    Transform::from_translation((origin + offset).extend(1.)),
+                    Slide {
+                        target: (p + offset).extend(1.),
+                    },
                 ));
             }
         }
     }
-    *previous = Some((board.clone(), selection.0));
+    *previous = Some(RenderFrame(board.clone(), selection.0, marked));
 }
 
 fn restart(
@@ -282,33 +576,68 @@ fn restart(
     mut game: ResMut<Game>,
     mut movement: ResMut<Movement>,
     mut selection: ResMut<Selection>,
+    mut playback: ResMut<Playback>,
 ) {
+    if keys.just_pressed(KeyCode::Enter)
+        && !playback.active
+        && let Some(trial) = game.0.next_stage(seed.0.wrapping_add(1))
+    {
+        seed.0 = seed.0.wrapping_add(1);
+        game.0 = trial;
+    }
     if keys.just_pressed(KeyCode::KeyR) {
         seed.0 = seed.0.wrapping_add(1);
         if let Some(trial) = Trial::new(8, 8, seed.0) {
             game.0 = trial;
+            playback.active = false;
             movement.drag = None;
             selection.0 = None;
         }
     }
 }
 
-fn score_text(game: Res<Game>, mut labels: Query<&mut Text2d, With<ScoreText>>) {
-    if !game.is_changed() {
+fn score_text(
+    game: Res<Game>,
+    playback: Res<Playback>,
+    mut labels: Query<&mut Text2d, With<ScoreText>>,
+) {
+    if !game.is_changed() && !playback.is_changed() {
         return;
     }
     let trial = &game.0;
-    let status = match trial.outcome {
-        Outcome::Playing => "Drag to match",
-        Outcome::Won => "TRIAL CLEARED!",
-        Outcome::Lost => "TRIAL FAILED",
-        Outcome::InvalidBoard => "BOARD BLOCKED",
+    let status = if playback.active {
+        "Resolving..."
+    } else {
+        match trial.outcome {
+            Outcome::Playing => "Drag to match",
+            Outcome::Won => "CLEARED!\nEnter: Next stage",
+            Outcome::Lost => "TRIAL FAILED",
+            Outcome::InvalidBoard => "BOARD BLOCKED",
+        }
     };
     let combos: usize = trial.last.waves.iter().map(|w| w.formations.len()).sum();
     let value = format!(
-        "TARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: New trial",
-        TARGET_SCORE,
-        trial.score,
+        "STAGE {}\n{}\n\nTARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: New run",
+        trial.stage.number,
+        trial.stage.name(),
+        trial.stage.target,
+        if playback.active {
+            let earned = trial
+                .last
+                .waves
+                .iter()
+                .take(playback.frame() + 1)
+                .enumerate()
+                .fold(0_u64, |total, (depth, wave)| {
+                    total.saturating_add(trial.wave_score(wave, depth))
+                });
+            trial
+                .score
+                .saturating_sub(trial.last_score)
+                .saturating_add(earned)
+        } else {
+            trial.score
+        },
         trial.turns_left,
         trial.last_score,
         trial.last.waves.len(),

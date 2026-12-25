@@ -56,7 +56,7 @@ GitHub template repository for bootstrapping `thanoslabs` projects. Provides Ren
 ## Docs
 
 - Project documentation lives in `docs/` as markdown and is the source for the project's docs site. Do not introduce another static site generator (MkDocs, Docusaurus, etc.) — docs are built with [nebula-md](https://github.com/thanoslabs/nebula-md).
-- `.github/workflows/docs.yaml` calls nebula-md's reusable workflow (`thanoslabs/nebula-md/.github/workflows/deploy.yml`) on pushes to `main` that touch `docs/`. Generation happens in CI only — do not commit built HTML.
+- `.github/workflows/docs.yaml` builds the browser bundle and, on public main, builds the nebula-md docs and deploys both in a single Pages artifact. Generation happens in CI only — do not commit built HTML.
 - Deployment to GitHub Pages runs only when the repository is **public**; private repos skip the job. Public repos must set **Settings → Pages → Source** to **GitHub Actions**.
 - Pages are Obsidian-flavoured markdown: YAML frontmatter (`title`, `tags`, `date`), `[[wikilinks]]` between pages, and callouts. `docs/index.md` is the site's landing page.
 

@@ -107,6 +107,8 @@ pub fn formations(board: &Board) -> Vec<Formation> {
 pub struct Wave {
     pub formations: Vec<Formation>,
     pub cleared: Vec<Gem>,
+    pub before: Board,
+    pub after: Board,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -166,10 +168,12 @@ pub fn resolve(
             result.capped = true;
             return result;
         };
-        *board = next;
+        let before = std::mem::replace(board, next);
         result.waves.push(Wave {
             formations: found,
             cleared,
+            before,
+            after: board.clone(),
         });
     }
     result.capped = !formations(board).is_empty();
