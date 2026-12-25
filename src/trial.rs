@@ -200,23 +200,27 @@ pub fn score_resolution(resolution: &Resolution) -> u64 {
         .iter()
         .enumerate()
         .fold(0_u64, |total, (depth, wave)| {
-            let energy =
-                wave.formations
-                    .iter()
-                    .fold(wave.cleared.len() as u64 * 10, |sum, group| {
-                        sum + match group.kind {
-                            FormationKind::Triplet => 30,
-                            FormationKind::Quad => 50,
-                            FormationKind::Quint => 80,
-                            FormationKind::Longline => 150,
-                            FormationKind::Corner | FormationKind::Tee => 100,
-                            FormationKind::Cross => 120,
-                            FormationKind::Cluster => 200,
-                        }
-                    });
-            let resonance = depth as u64 + wave.formations.len() as u64;
-            total.saturating_add(energy.saturating_mul(resonance))
+            total.saturating_add(score_wave(wave, depth))
         })
+}
+
+pub fn score_wave(wave: &crate::resolution::Wave, depth: usize) -> u64 {
+    let energy = wave
+        .formations
+        .iter()
+        .fold(wave.cleared.len() as u64 * 10, |sum, group| {
+            sum + match group.kind {
+                FormationKind::Triplet => 30,
+                FormationKind::Quad => 50,
+                FormationKind::Quint => 80,
+                FormationKind::Longline => 150,
+                FormationKind::Corner | FormationKind::Tee => 100,
+                FormationKind::Cross => 120,
+                FormationKind::Cluster => 200,
+            }
+        });
+    let resonance = depth as u64 + wave.formations.len() as u64;
+    energy.saturating_mul(resonance)
 }
 
 #[cfg(test)]

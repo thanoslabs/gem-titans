@@ -20,6 +20,8 @@ Simulation owns board, persistent gem IDs, draw/discard, movement state, score, 
 
 ## Stacked development sequence
 
+Phase 2 reprioritized after M4: M5 game feel and wave playback, M6 sequential stage rules, M7 relics/effect foundation, M8 collection crafting; browser packaging follows in the same stack. Tiles and remaining effect layers stay in the backlog for the next slice. The original sequence below is retained for reference until the full run is planned.
+
 | Milestone | Deliverable | Acceptance criteria |
 | --- | --- | --- |
 | M0 | Project scaffold, tool pins, dependency policy, CI, build targets | Native app launches; fmt, lint, tests and web build validated in CI; docs are linked; no game content required. |
