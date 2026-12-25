@@ -3,7 +3,7 @@ use gem_titans::{
     board::{Board, Cell, Kind},
     movement::Drag,
     relic::Relic,
-    trial::{Outcome, Trial},
+    trial::{CollectionEdit, Outcome, Trial},
 };
 
 #[derive(Resource)]
@@ -53,6 +53,16 @@ struct CascadeText;
 #[derive(Component)]
 struct RelicText;
 
+#[derive(Component)]
+struct PoolText;
+
+#[derive(Resource, Default)]
+struct Crafting {
+    source: usize,
+    destination: usize,
+    message: String,
+}
+
 const BOARD_CENTER: Vec2 = Vec2::new(25., 15.);
 const BOARD_EXTENT: f32 = 448.;
 
@@ -62,12 +72,14 @@ pub fn install(app: &mut App) {
         .init_resource::<Selection>()
         .init_resource::<Movement>()
         .init_resource::<Playback>()
+        .init_resource::<Crafting>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
             (
                 restart,
                 relic_input,
+                craft_input,
                 drag_input,
                 advance_playback,
                 render,
@@ -76,6 +88,7 @@ pub fn install(app: &mut App) {
                 score_text,
                 cascade_text,
                 relic_text,
+                pool_text,
             )
                 .chain(),
         );
@@ -98,11 +111,11 @@ fn setup(mut commands: Commands) {
         ScoreText,
         Text2d::new(""),
         TextFont {
-            font_size: 17.,
+            font_size: 15.,
             ..default()
         },
         TextColor(Color::srgb(0.95, 0.81, 0.55)),
-        Transform::from_xyz(-337., 35., 5.),
+        Transform::from_xyz(-337., 90., 5.),
     ));
     label(&mut commands, "COLOSSUS", 350., 235., 19.);
     label(&mut commands, "RELICS", 350., 140., 18.);
@@ -115,6 +128,16 @@ fn setup(mut commands: Commands) {
         },
         TextColor(Color::srgb(0.78, 0.72, 0.92)),
         Transform::from_xyz(354., -25., 5.),
+    ));
+    commands.spawn((
+        PoolText,
+        Text2d::new(""),
+        TextFont {
+            font_size: 12.,
+            ..default()
+        },
+        TextColor(Color::srgb(0.78, 0.72, 0.92)),
+        Transform::from_xyz(-337., -215., 5.),
     ));
     label(&mut commands, "CONSUMABLES", 25., -250., 15.);
     commands.spawn((
@@ -274,6 +297,66 @@ fn palette(kind: Kind) -> ([f32; 3], &'static [&'static str; 7]) {
                 "..###..", ".#+++#.", ".#ooo#.", "#ooooo#", "#ooooo#", ".#ooo#.", "..###..",
             ],
         ),
+    }
+}
+
+fn craft_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    playback: Res<Playback>,
+    movement: Res<Movement>,
+    seed: Res<Seed>,
+    mut crafting: ResMut<Crafting>,
+    mut game: ResMut<Game>,
+) {
+    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() {
+        return;
+    }
+    if keys.just_pressed(KeyCode::KeyZ) {
+        crafting.source = (crafting.source + 1) % Kind::ALL.len();
+    }
+    if keys.just_pressed(KeyCode::KeyX) {
+        crafting.destination = (crafting.destination + 1) % Kind::ALL.len();
+    }
+    let from = Kind::ALL[crafting.source];
+    let to = Kind::ALL[crafting.destination];
+    for (key, edit) in [
+        (KeyCode::KeyB, CollectionEdit::Remove(from)),
+        (KeyCode::KeyC, CollectionEdit::Convert(from, to)),
+        (KeyCode::KeyV, CollectionEdit::Duplicate(from)),
+        (KeyCode::KeyN, CollectionEdit::Acquire(from)),
+    ] {
+        if keys.just_pressed(key) {
+            crafting.message = if game.0.craft(edit, seed.0.wrapping_add(1)) {
+                "Collection updated".into()
+            } else {
+                "Pool limit / invalid edit".into()
+            };
+        }
+    }
+}
+
+fn pool_text(
+    game: Res<Game>,
+    crafting: Res<Crafting>,
+    mut labels: Query<&mut Text2d, With<PoolText>>,
+) {
+    if !game.is_changed() && !crafting.is_changed() {
+        return;
+    }
+    let [r, s, e, a, t, o] = game.0.composition();
+    let value = format!(
+        "COLLECTION {}\nRuby {r}  Sapphire {s}\nEmerald {e}  Amethyst {a}\nTopaz {t}  Amber {o}\n\nZ: {:?}  X: {:?}\nB remove  C convert\nV duplicate  N acquire\n{}",
+        r + s + e + a + t + o,
+        Kind::ALL[crafting.source],
+        Kind::ALL[crafting.destination],
+        if game.0.can_edit_build() {
+            crafting.message.as_str()
+        } else {
+            "Crafting locked"
+        }
+    );
+    for mut label in &mut labels {
+        label.0 = value.clone();
     }
 }
 

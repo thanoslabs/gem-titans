@@ -17,4 +17,18 @@ rustup target add wasm32-unknown-unknown
 cargo build --target wasm32-unknown-unknown
 ```
 
-The WASM build is a compilation target; browser packaging/hosting follows later. See [design](docs/game-design.md), [art direction](docs/visual-style.md), and [milestones](docs/milestones.md).
+## Browser playtest
+
+The **Web demo and docs** Actions workflow packages a playable WebAssembly build on every PR and main push. Download the `gem-titans-browser` artifact, unzip it, then serve the extracted directory over HTTP (for example, `python3 -m http.server 8080` if Python is already available) and open http://localhost:8080. Do not open the HTML using a `file://` URL.
+
+For local development, install the pinned Trunk version from `.tool-versions`, then run `trunk serve` from the repository root. Public repositories with Pages configured for GitHub Actions publish the game under `/gem-titans/play/` alongside the existing docs; private repositories only produce an access-controlled downloadable artifact.
+
+### Controls
+
+- Hold and drag a gem, release to resolve (or let the timer expire).
+- Enter: advance a cleared trial; R: start a new run; F: toggle fast playback.
+- 1–5: toggle prototype relics; Q: rotate their activation order.
+- Z/X: cycle crafting source/destination; B: remove; C: convert; V: duplicate; N: acquire.
+- Relic and collection editing is free in this playtest, and locked after the first committed move until victory.
+
+ See [design](docs/game-design.md), [art direction](docs/visual-style.md), and [milestones](docs/milestones.md).

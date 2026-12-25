@@ -155,12 +155,22 @@ pub fn valid_collection(gems: &[Gem], board_cells: usize) -> bool {
     counts.iter().filter(|&&n| n > 0).count() >= 3 && counts.iter().all(|&n| n <= gems.len() / 2)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollectionEdit {
+    Remove(Kind),
+    Convert(Kind, Kind),
+    Duplicate(Kind),
+    Acquire(Kind),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trial {
     board: Board,
     pool: Pool,
     pub stage: Stage,
     relics: Relics,
+    pending_collection: Option<Vec<Gem>>,
+    next_id: u64,
     pub score: u64,
     pub turns_left: u32,
     pub outcome: Outcome,
@@ -190,6 +200,7 @@ impl Trial {
         if !valid_collection(&gems, width * height) {
             return None;
         }
+        let next_id = gems.iter().map(|gem| gem.id).max()?.checked_add(1)?;
         let mut pool = Pool {
             draw: gems,
             discard: Vec::new(),
@@ -201,6 +212,8 @@ impl Trial {
             pool,
             stage,
             relics: Relics::default(),
+            pending_collection: None,
+            next_id,
             score: 0,
             turns_left: stage.turns,
             outcome: Outcome::Playing,
@@ -214,15 +227,7 @@ impl Trial {
         if self.outcome != Outcome::Won {
             return None;
         }
-        let mut gems: Vec<_> = self
-            .board
-            .gems()
-            .iter()
-            .chain(&self.pool.draw)
-            .chain(&self.pool.discard)
-            .copied()
-            .collect();
-        gems.sort_by_key(|gem| gem.id);
+        let gems = self.collection();
         let mut next = Self::from_collection(
             self.board.width(),
             self.board.height(),
@@ -231,6 +236,7 @@ impl Trial {
             gems,
         )?;
         next.relics = self.relics.clone();
+        next.next_id = self.next_id;
         Some(next)
     }
 
@@ -266,19 +272,89 @@ impl Trial {
         &self.board
     }
 
-    /// Return composition only, not the order of future draws.
-    pub fn composition(&self) -> [usize; 6] {
-        let mut counts = [0; 6];
-        for gem in self
+    /// Sorted by identity, never by board, draw, or discard order.
+    pub fn collection(&self) -> Vec<Gem> {
+        if let Some(gems) = &self.pending_collection {
+            return gems.clone();
+        }
+        let mut gems: Vec<_> = self
             .board
             .gems()
             .iter()
             .chain(&self.pool.draw)
             .chain(&self.pool.discard)
-        {
+            .copied()
+            .collect();
+        gems.sort_by_key(|gem| gem.id);
+        gems
+    }
+
+    pub fn composition(&self) -> [usize; 6] {
+        let mut counts = [0; 6];
+        for gem in self.collection() {
             counts[gem.kind as usize] += 1;
         }
         counts
+    }
+
+    /// Free prototype crafting transaction. Test feasibility before committing.
+    /// During victory the pending collection is applied on the next fresh board.
+    pub fn craft(&mut self, edit: CollectionEdit, seed: u64) -> bool {
+        if !self.can_edit_build() {
+            return false;
+        }
+        let mut gems = self.collection();
+        let mut next_id = self.next_id;
+        match edit {
+            CollectionEdit::Remove(kind) => {
+                let Some(index) = gems.iter().position(|gem| gem.kind == kind) else {
+                    return false;
+                };
+                gems.remove(index);
+            }
+            CollectionEdit::Convert(from, to) => {
+                if from == to {
+                    return false;
+                }
+                let Some(gem) = gems.iter_mut().find(|gem| gem.kind == from) else {
+                    return false;
+                };
+                gem.kind = to;
+            }
+            CollectionEdit::Duplicate(kind) | CollectionEdit::Acquire(kind) => {
+                if matches!(edit, CollectionEdit::Duplicate(_))
+                    && !gems.iter().any(|gem| gem.kind == kind)
+                {
+                    return false;
+                }
+                if gems.len() >= 240 {
+                    return false;
+                }
+                let Some(id) = next_id.checked_add(1) else {
+                    return false;
+                };
+                gems.push(Gem { id: next_id, kind });
+                next_id = id;
+            }
+        }
+        let Some(mut candidate) = Self::from_collection(
+            self.board.width(),
+            self.board.height(),
+            seed,
+            self.stage,
+            gems.clone(),
+        ) else {
+            return false;
+        };
+        if self.outcome == Outcome::Won {
+            self.pending_collection = Some(gems);
+            self.next_id = next_id;
+        } else {
+            candidate.relics = self.relics.clone();
+            candidate.next_id = next_id;
+            *self = candidate;
+        }
+        true
     }
 
     pub fn begin_drag(&self, cell: Cell) -> Option<Drag> {
@@ -458,6 +534,26 @@ mod tests {
         assert_eq!(ids(&trial), ids(&next));
         assert_ne!(trial.board(), next.board());
         assert_eq!(Stage::for_number(3).turns, 4);
+    }
+
+    #[test]
+    fn crafting_is_transactional_and_persists() {
+        let mut trial = Trial::new(8, 8, 42).unwrap();
+        assert!(trial.craft(CollectionEdit::Convert(Kind::Ruby, Kind::Amber), 42));
+        assert_eq!(trial.composition(), [19, 20, 20, 20, 20, 21]);
+        assert!(trial.craft(CollectionEdit::Remove(Kind::Ruby), 42));
+        assert!(trial.craft(CollectionEdit::Duplicate(Kind::Amber), 42));
+        assert!(trial.craft(CollectionEdit::Acquire(Kind::Sapphire), 42));
+        let before = trial.clone();
+        assert!(!trial.craft(CollectionEdit::Convert(Kind::Ruby, Kind::Ruby), 42));
+        assert_eq!(trial, before);
+        trial.outcome = Outcome::Won;
+        let board = trial.board().clone();
+        assert!(trial.craft(CollectionEdit::Remove(Kind::Sapphire), 43));
+        assert_eq!(trial.board(), &board);
+        let next = trial.next_stage(43).unwrap();
+        assert_eq!(next.collection(), trial.collection());
+        assert_eq!(next.composition(), [18, 20, 20, 20, 20, 22]);
     }
 
     #[test]
