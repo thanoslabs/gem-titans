@@ -292,7 +292,11 @@ fn cascade_text(
     let value = if playback.active {
         let depth = playback.frame();
         let wave = &game.0.last.waves[depth];
-        format!("CHAIN {}  +{}", depth + 1, game.0.stage.wave_score(wave, depth))
+        format!(
+            "CHAIN {}  +{}",
+            depth + 1,
+            game.0.stage.wave_score(wave, depth)
+        )
     } else if playback.fast {
         "F: Normal animations".into()
     } else {
@@ -305,13 +309,15 @@ fn cascade_text(
     }
 }
 
+struct RenderFrame(Board, Option<Cell>, Vec<usize>);
+
 fn render(
     mut commands: Commands,
     game: Res<Game>,
     selection: Res<Selection>,
     visuals: Query<(Entity, &TileVisual)>,
     playback: Res<Playback>,
-    mut previous: Local<Option<(Board, Option<Cell>, Vec<usize>)>>,
+    mut previous: Local<Option<RenderFrame>>,
 ) {
     let mut marked = Vec::new();
     let board = if playback.active {
@@ -325,7 +331,7 @@ fn render(
     } else {
         game.0.board()
     };
-    if previous.as_ref().is_some_and(|(old, selected, marks)| {
+    if previous.as_ref().is_some_and(|RenderFrame(old, selected, marks)| {
         old == board && *selected == selection.0 && *marks == marked
     }) {
         return;
@@ -336,7 +342,7 @@ fn render(
             x: i % board.width(),
             y: i / board.width(),
         };
-        if previous.as_ref().is_some_and(|(old, selected, marks)| {
+        if previous.as_ref().is_some_and(|RenderFrame(old, selected, marks)| {
             old.gem(cell) == Some(*gem)
                 && (*selected == Some(cell)) == (selection.0 == Some(cell))
                 && marks.contains(&i) == marked.contains(&i)
@@ -363,7 +369,7 @@ fn render(
             Sprite::from_color(tile_color, Vec2::splat(size - 2.)),
             Transform::from_xyz(p.x, p.y, 0.),
         ));
-        let origin = previous.as_ref().map_or(p, |(old, _, _)| {
+        let origin = previous.as_ref().map_or(p, |RenderFrame(old, _, _)| {
             old.gems()
                 .iter()
                 .position(|g| g.id == gem.id)
@@ -403,7 +409,7 @@ fn render(
             }
         }
     }
-    *previous = Some((board.clone(), selection.0, marked));
+    *previous = Some(RenderFrame(board.clone(), selection.0, marked));
 }
 
 fn restart(
@@ -444,9 +450,9 @@ fn score_text(
         "Resolving..."
     } else {
         match trial.outcome {
-        Outcome::Playing => "Drag to match",
-        Outcome::Won => "CLEARED!\nEnter: Next stage",
-        Outcome::Lost => "TRIAL FAILED",
+            Outcome::Playing => "Drag to match",
+            Outcome::Won => "CLEARED!\nEnter: Next stage",
+            Outcome::Lost => "TRIAL FAILED",
             Outcome::InvalidBoard => "BOARD BLOCKED",
         }
     };
@@ -457,9 +463,19 @@ fn score_text(
         trial.stage.name(),
         trial.stage.target,
         if playback.active {
-            let earned = trial.last.waves.iter().take(playback.frame() + 1).enumerate()
-                .fold(0_u64, |total, (depth, wave)| total.saturating_add(score_wave(wave, depth)));
-            trial.score.saturating_sub(trial.last_score).saturating_add(earned)
+            let earned = trial
+                .last
+                .waves
+                .iter()
+                .take(playback.frame() + 1)
+                .enumerate()
+                .fold(0_u64, |total, (depth, wave)| {
+                    total.saturating_add(trial.stage.wave_score(wave, depth))
+                });
+            trial
+                .score
+                .saturating_sub(trial.last_score)
+                .saturating_add(earned)
         } else {
             trial.score
         },
