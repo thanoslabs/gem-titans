@@ -10,6 +10,60 @@ pub const TARGET_SCORE: u64 = 1800;
 const WAVE_LIMIT: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Modifier {
+    Standard,
+    TemporalRift,
+    CrystalDrought,
+    ChromaticSurge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stage {
+    pub number: u32,
+    pub modifier: Modifier,
+    pub target: u64,
+    pub turns: u32,
+    pub drag_ms: u64,
+}
+
+impl Stage {
+    pub fn for_number(number: u32) -> Self {
+        let modifier = match number.saturating_sub(1) % 4 {
+            1 => Modifier::TemporalRift,
+            2 => Modifier::CrystalDrought,
+            3 => Modifier::ChromaticSurge,
+            _ => Modifier::Standard,
+        };
+        Self {
+            number: number.max(1),
+            modifier,
+            target: TARGET_SCORE.saturating_add(u64::from(number.saturating_sub(1)) * 250),
+            turns: if modifier == Modifier::CrystalDrought { 4 } else { START_TURNS },
+            drag_ms: if modifier == Modifier::TemporalRift { 3500 } else { DRAG_MS },
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self.modifier {
+            Modifier::Standard => "Standard",
+            Modifier::TemporalRift => "Temporal Rift",
+            Modifier::CrystalDrought => "Crystal Drought",
+            Modifier::ChromaticSurge => "Ruby Surge",
+        }
+    }
+
+    pub fn wave_score(self, wave: &crate::resolution::Wave, depth: usize) -> u64 {
+        let base = score_wave(wave, depth);
+        let bonus = if self.modifier == Modifier::ChromaticSurge {
+            wave.cleared.iter().filter(|gem| gem.kind == Kind::Ruby).count() as u64 * 20
+        } else {
+            0
+        };
+        base.saturating_add(bonus)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     Playing,
     Won,
@@ -92,6 +146,7 @@ pub fn valid_collection(gems: &[Gem], board_cells: usize) -> bool {
 pub struct Trial {
     board: Board,
     pool: Pool,
+    pub stage: Stage,
     pub score: u64,
     pub turns_left: u32,
     pub outcome: Outcome,
@@ -108,6 +163,16 @@ impl Trial {
                 kind: Kind::ALL[i % 6],
             })
             .collect();
+        Self::from_collection(width, height, seed, Stage::for_number(1), gems)
+    }
+
+    fn from_collection(
+        width: usize,
+        height: usize,
+        seed: u64,
+        stage: Stage,
+        gems: Vec<Gem>,
+    ) -> Option<Self> {
         if !valid_collection(&gems, width * height) {
             return None;
         }
@@ -120,12 +185,36 @@ impl Trial {
         Some(Self {
             board,
             pool,
+            stage,
             score: 0,
-            turns_left: START_TURNS,
+            turns_left: stage.turns,
             outcome: Outcome::Playing,
             last: Resolution::default(),
             last_score: 0,
         })
+    }
+
+    /// A successful trial is the only way to advance; shuffle the entire owned collection.
+    pub fn next_stage(&self, seed: u64) -> Option<Self> {
+        if self.outcome != Outcome::Won {
+            return None;
+        }
+        let mut gems: Vec<_> = self
+            .board
+            .gems()
+            .iter()
+            .chain(&self.pool.draw)
+            .chain(&self.pool.discard)
+            .copied()
+            .collect();
+        gems.sort_by_key(|gem| gem.id);
+        Self::from_collection(
+            self.board.width(),
+            self.board.height(),
+            seed,
+            Stage::for_number(self.stage.number.saturating_add(1)),
+            gems,
+        )
     }
 
     pub fn board(&self) -> &Board {
@@ -151,7 +240,7 @@ impl Trial {
         if self.outcome != Outcome::Playing {
             return None;
         }
-        Drag::begin(&self.board, cell, DRAG_MS)
+        Drag::begin(&self.board, cell, self.stage.drag_ms)
     }
 
     pub fn move_drag(&mut self, drag: &mut Drag, target: Cell, now: u64) {
@@ -168,9 +257,11 @@ impl Trial {
         self.last = resolve(&mut self.board, WAVE_LIMIT, |cleared| {
             self.pool.refill(cleared)
         });
-        self.last_score = score_resolution(&self.last);
+        self.last_score = self.last.waves.iter().enumerate().fold(0_u64, |total, (depth, wave)| {
+            total.saturating_add(self.stage.wave_score(wave, depth))
+        });
         self.score = self.score.saturating_add(self.last_score);
-        if self.score >= TARGET_SCORE {
+        if self.score >= self.stage.target {
             self.outcome = Outcome::Won;
         } else if self.turns_left == 0 {
             self.outcome = Outcome::Lost;
@@ -298,6 +389,20 @@ mod tests {
             gem.kind = Kind::Ruby;
         }
         assert!(!valid_collection(&gems, 64));
+    }
+
+    #[test]
+    fn stage_constraints_and_fresh_board() {
+        let mut trial = Trial::new(8, 8, 42).unwrap();
+        assert!(trial.next_stage(43).is_none());
+        trial.outcome = Outcome::Won;
+        let next = trial.next_stage(43).unwrap();
+        assert_eq!(next.stage.modifier, Modifier::TemporalRift);
+        assert_eq!(next.begin_drag(Cell { x: 0, y: 0 }).unwrap().remaining_ms(0), 3500);
+        assert_eq!(next.score, 0);
+        assert_eq!(ids(&trial), ids(&next));
+        assert_ne!(trial.board(), next.board());
+        assert_eq!(Stage::for_number(3).turns, 4);
     }
 
     #[test]

@@ -2,7 +2,7 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use gem_titans::{
     board::{Board, Cell, Kind},
     movement::Drag,
-    trial::{DRAG_MS, Outcome, TARGET_SCORE, Trial, score_wave},
+    trial::{Outcome, Trial},
 };
 
 #[derive(Resource)]
@@ -92,7 +92,7 @@ fn setup(mut commands: Commands) {
         ScoreText,
         Text2d::new(""),
         TextFont {
-            font_size: 21.,
+            font_size: 17.,
             ..default()
         },
         TextColor(Color::srgb(0.95, 0.81, 0.55)),
@@ -200,6 +200,7 @@ fn drag_input(
 }
 
 fn timer_text(
+    game: Res<Game>,
     time: Res<Time<Real>>,
     movement: Res<Movement>,
     mut labels: Query<&mut Text2d, With<TimerText>>,
@@ -208,7 +209,7 @@ fn timer_text(
     let remaining = movement
         .drag
         .as_ref()
-        .map_or(DRAG_MS, |drag| drag.remaining_ms(now));
+        .map_or(game.0.stage.drag_ms, |drag| drag.remaining_ms(now));
     for mut label in &mut labels {
         let value = format!("MOVE TIME  {:.1}s", remaining as f32 / 1000.);
         if label.0 != value {
@@ -291,7 +292,7 @@ fn cascade_text(
     let value = if playback.active {
         let depth = playback.frame();
         let wave = &game.0.last.waves[depth];
-        format!("CHAIN {}  +{}", depth + 1, score_wave(wave, depth))
+        format!("CHAIN {}  +{}", depth + 1, game.0.stage.wave_score(wave, depth))
     } else if playback.fast {
         "F: Normal animations".into()
     } else {
@@ -413,6 +414,12 @@ fn restart(
     mut selection: ResMut<Selection>,
     mut playback: ResMut<Playback>,
 ) {
+    if keys.just_pressed(KeyCode::Enter) && !playback.active {
+        if let Some(trial) = game.0.next_stage(seed.0.wrapping_add(1)) {
+            seed.0 = seed.0.wrapping_add(1);
+            game.0 = trial;
+        }
+    }
     if keys.just_pressed(KeyCode::KeyR) {
         seed.0 = seed.0.wrapping_add(1);
         if let Some(trial) = Trial::new(8, 8, seed.0) {
@@ -438,15 +445,17 @@ fn score_text(
     } else {
         match trial.outcome {
         Outcome::Playing => "Drag to match",
-        Outcome::Won => "TRIAL CLEARED!",
+        Outcome::Won => "CLEARED!\nEnter: Next stage",
         Outcome::Lost => "TRIAL FAILED",
             Outcome::InvalidBoard => "BOARD BLOCKED",
         }
     };
     let combos: usize = trial.last.waves.iter().map(|w| w.formations.len()).sum();
     let value = format!(
-        "TARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: New trial",
-        TARGET_SCORE,
+        "STAGE {}\n{}\n\nTARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: New run",
+        trial.stage.number,
+        trial.stage.name(),
+        trial.stage.target,
         if playback.active {
             let earned = trial.last.waves.iter().take(playback.frame() + 1).enumerate()
                 .fold(0_u64, |total, (depth, wave)| total.saturating_add(score_wave(wave, depth)));
