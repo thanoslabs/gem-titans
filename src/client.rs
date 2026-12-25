@@ -331,9 +331,12 @@ fn render(
     } else {
         game.0.board()
     };
-    if previous.as_ref().is_some_and(|RenderFrame(old, selected, marks)| {
-        old == board && *selected == selection.0 && *marks == marked
-    }) {
+    if previous
+        .as_ref()
+        .is_some_and(|RenderFrame(old, selected, marks)| {
+            old == board && *selected == selection.0 && *marks == marked
+        })
+    {
         return;
     }
     let size = cell_size(board);
@@ -342,11 +345,14 @@ fn render(
             x: i % board.width(),
             y: i / board.width(),
         };
-        if previous.as_ref().is_some_and(|RenderFrame(old, selected, marks)| {
-            old.gem(cell) == Some(*gem)
-                && (*selected == Some(cell)) == (selection.0 == Some(cell))
-                && marks.contains(&i) == marked.contains(&i)
-        }) {
+        if previous
+            .as_ref()
+            .is_some_and(|RenderFrame(old, selected, marks)| {
+                old.gem(cell) == Some(*gem)
+                    && (*selected == Some(cell)) == (selection.0 == Some(cell))
+                    && marks.contains(&i) == marked.contains(&i)
+            })
+        {
             continue;
         }
         for (entity, visual) in &visuals {
@@ -420,11 +426,12 @@ fn restart(
     mut selection: ResMut<Selection>,
     mut playback: ResMut<Playback>,
 ) {
-    if keys.just_pressed(KeyCode::Enter) && !playback.active {
-        if let Some(trial) = game.0.next_stage(seed.0.wrapping_add(1)) {
-            seed.0 = seed.0.wrapping_add(1);
-            game.0 = trial;
-        }
+    if keys.just_pressed(KeyCode::Enter)
+        && !playback.active
+        && let Some(trial) = game.0.next_stage(seed.0.wrapping_add(1))
+    {
+        seed.0 = seed.0.wrapping_add(1);
+        game.0 = trial;
     }
     if keys.just_pressed(KeyCode::KeyR) {
         seed.0 = seed.0.wrapping_add(1);
