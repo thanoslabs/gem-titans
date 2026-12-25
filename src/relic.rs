@@ -43,12 +43,20 @@ impl Relic {
     pub fn apply(self, score: u64, wave: &Wave, depth: usize) -> u64 {
         match self {
             Self::SolarCore => score.saturating_add(
-                wave.cleared.iter().filter(|gem| gem.kind == Kind::Ruby).count() as u64 * 15,
+                wave.cleared
+                    .iter()
+                    .filter(|gem| gem.kind == Kind::Ruby)
+                    .count() as u64
+                    * 15,
             ),
             Self::ChronosShard => score,
             Self::PerpetualPrism => score.saturating_add(score.saturating_mul(depth as u64) / 2),
             Self::ShatteredCrown => score.saturating_add(
-                wave.formations.iter().filter(|group| group.cells.len() >= 4).count() as u64 * 50,
+                wave.formations
+                    .iter()
+                    .filter(|group| group.cells.len() >= 4)
+                    .count() as u64
+                    * 50,
             ),
             Self::Spectrum => {
                 let kinds = Kind::ALL
@@ -98,18 +106,28 @@ impl Relics {
     /// Each equipped relic activates at most once per wave, in inventory order.
     /// No recursive effect events. The resolver also caps the number of waves.
     pub fn score(&self, base: u64, wave: &Wave, depth: usize) -> u64 {
-        self.0.iter().fold(base, |score, &relic| relic.apply(score, wave, depth))
+        self.0
+            .iter()
+            .fold(base, |score, &relic| relic.apply(score, wave, depth))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{board::{Board, Gem}, resolution::resolve};
+    use crate::{
+        board::{Board, Gem},
+        resolution::resolve,
+    };
 
     #[test]
     fn order_and_capacity_are_deterministic() {
-        let gems = (0..9).map(|id| Gem { id, kind: Kind::Ruby }).collect();
+        let gems = (0..9)
+            .map(|id| Gem {
+                id,
+                kind: Kind::Ruby,
+            })
+            .collect();
         let mut board = Board::from_gems(3, 3, gems).unwrap();
         let result = resolve(&mut board, 1, |cleared| cleared.to_vec());
         let wave = &result.waves[0];
