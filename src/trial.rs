@@ -39,8 +39,16 @@ impl Stage {
             number: number.max(1),
             modifier,
             target: TARGET_SCORE.saturating_add(u64::from(number.saturating_sub(1)) * 250),
-            turns: if modifier == Modifier::CrystalDrought { 4 } else { START_TURNS },
-            drag_ms: if modifier == Modifier::TemporalRift { 3500 } else { DRAG_MS },
+            turns: if modifier == Modifier::CrystalDrought {
+                4
+            } else {
+                START_TURNS
+            },
+            drag_ms: if modifier == Modifier::TemporalRift {
+                3500
+            } else {
+                DRAG_MS
+            },
         }
     }
 
@@ -56,7 +64,11 @@ impl Stage {
     pub fn wave_score(self, wave: &crate::resolution::Wave, depth: usize) -> u64 {
         let base = score_wave(wave, depth);
         let bonus = if self.modifier == Modifier::ChromaticSurge {
-            wave.cleared.iter().filter(|gem| gem.kind == Kind::Ruby).count() as u64 * 20
+            wave.cleared
+                .iter()
+                .filter(|gem| gem.kind == Kind::Ruby)
+                .count() as u64
+                * 20
         } else {
             0
         };
@@ -246,7 +258,8 @@ impl Trial {
     }
 
     pub fn wave_score(&self, wave: &crate::resolution::Wave, depth: usize) -> u64 {
-        self.relics.score(self.stage.wave_score(wave, depth), wave, depth)
+        self.relics
+            .score(self.stage.wave_score(wave, depth), wave, depth)
     }
 
     pub fn board(&self) -> &Board {
@@ -289,9 +302,14 @@ impl Trial {
         self.last = resolve(&mut self.board, WAVE_LIMIT, |cleared| {
             self.pool.refill(cleared)
         });
-        self.last_score = self.last.waves.iter().enumerate().fold(0_u64, |total, (depth, wave)| {
-            total.saturating_add(self.wave_score(wave, depth))
-        });
+        self.last_score = self
+            .last
+            .waves
+            .iter()
+            .enumerate()
+            .fold(0_u64, |total, (depth, wave)| {
+                total.saturating_add(self.wave_score(wave, depth))
+            });
         self.score = self.score.saturating_add(self.last_score);
         if self.score >= self.stage.target {
             self.outcome = Outcome::Won;
@@ -430,7 +448,12 @@ mod tests {
         trial.outcome = Outcome::Won;
         let next = trial.next_stage(43).unwrap();
         assert_eq!(next.stage.modifier, Modifier::TemporalRift);
-        assert_eq!(next.begin_drag(Cell { x: 0, y: 0 }).unwrap().remaining_ms(0), 3500);
+        assert_eq!(
+            next.begin_drag(Cell { x: 0, y: 0 })
+                .unwrap()
+                .remaining_ms(0),
+            3500
+        );
         assert_eq!(next.score, 0);
         assert_eq!(ids(&trial), ids(&next));
         assert_ne!(trial.board(), next.board());
