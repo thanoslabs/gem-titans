@@ -1,10 +1,15 @@
 use crate::{
     relic::Relic,
     resolution::Rng,
-    trial::{Modifier, Outcome, Stage, Trial},
+    trial::{CollectionEdit, Modifier, Outcome, Stage, Trial},
 };
 
 pub const LAYERS: usize = 5;
+pub const RELIC_PRICE: u32 = 35;
+pub const REMOVE_PRICE: u32 = 12;
+pub const CONVERT_PRICE: u32 = 10;
+pub const DUPLICATE_PRICE: u32 = 15;
+pub const ACQUIRE_PRICE: u32 = 18;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encounter {
@@ -301,6 +306,57 @@ impl Run {
         true
     }
 
+    pub fn visiting(&self, encounter: Encounter) -> bool {
+        self.phase == Phase::Visit && self.current().is_some_and(|n| n.encounter == encounter)
+    }
+
+    pub fn buy_relic(&mut self, relic: Relic, trial: &mut Trial) -> bool {
+        if !self.visiting(Encounter::Sanctum)
+            || self.flux < RELIC_PRICE
+            || trial.relics().equipped().contains(&relic)
+            || !trial.toggle_relic(relic)
+        {
+            return false;
+        }
+        self.flux -= RELIC_PRICE;
+        true
+    }
+
+    pub fn craft(&mut self, edit: CollectionEdit, trial: &mut Trial) -> bool {
+        let (encounter, price) = match edit {
+            CollectionEdit::Remove(_) => (Encounter::Shrine, REMOVE_PRICE),
+            CollectionEdit::Convert(_, _) => (Encounter::Forge, CONVERT_PRICE),
+            CollectionEdit::Duplicate(_) => (Encounter::Forge, DUPLICATE_PRICE),
+            CollectionEdit::Acquire(_) => (Encounter::Forge, ACQUIRE_PRICE),
+        };
+        if !self.visiting(encounter) || self.flux < price {
+            return false;
+        }
+        let mut candidate = trial.clone();
+        let next_nodes = self.map.outgoing(self.path.last().copied());
+        let Some(next) = next_nodes.first() else {
+            return false;
+        };
+        if !candidate.craft(edit, self.board_seed(next.id)) {
+            return false;
+        }
+        // A paid edit must not invalidate any immediate combat route.
+        if next_nodes
+            .iter()
+            .filter(|node| node.encounter.combat())
+            .any(|node| {
+                candidate
+                    .redeal_stage(self.board_seed(node.id), node.stage)
+                    .is_none()
+            })
+        {
+            return false;
+        }
+        *trial = candidate;
+        self.flux -= price;
+        true
+    }
+
     pub fn leave_visit(&mut self) -> bool {
         if self.phase != Phase::Visit {
             return false;
@@ -338,6 +394,44 @@ mod tests {
             assert!(reachable.is_empty());
         }
         assert_ne!(Constellation::generate(42), Constellation::generate(43));
+    }
+
+    #[test]
+    fn purchases_are_gated_and_transactional() {
+        use crate::board::Kind;
+        let mut run = Run::new(42);
+        let mut trial = Trial::new(8, 8, 42).unwrap();
+        let before = trial.clone();
+        assert!(!run.buy_relic(Relic::SolarCore, &mut trial));
+        assert!(!run.craft(CollectionEdit::Remove(Kind::Ruby), &mut trial));
+        assert_eq!(trial, before);
+        assert_eq!(run.flux(), 40);
+        trial.outcome = Outcome::Won;
+        let shop = run.map.layers()[1]
+            .iter()
+            .find(|n| n.encounter == Encounter::Sanctum)
+            .unwrap()
+            .id;
+        run.path.push(shop);
+        run.phase = Phase::Visit;
+        assert!(run.buy_relic(Relic::SolarCore, &mut trial));
+        assert!(!run.buy_relic(Relic::SolarCore, &mut trial));
+        assert!(!run.buy_relic(Relic::Spectrum, &mut trial));
+        assert_eq!(run.flux(), 5);
+        let forge = run.map.layers()[1]
+            .iter()
+            .find(|n| n.encounter == Encounter::Forge)
+            .unwrap()
+            .id;
+        run.path = vec![forge];
+        run.flux = 40;
+        let snapshot = trial.clone();
+        assert!(!run.craft(CollectionEdit::Convert(Kind::Ruby, Kind::Ruby), &mut trial));
+        assert_eq!(trial, snapshot);
+        assert_eq!(run.flux(), 40);
+        assert!(run.craft(CollectionEdit::Convert(Kind::Ruby, Kind::Amber), &mut trial));
+        assert_eq!(run.flux(), 40 - CONVERT_PRICE);
+        assert_eq!(trial.composition(), [19, 20, 20, 20, 20, 21]);
     }
 
     #[test]
