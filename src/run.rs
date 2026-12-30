@@ -116,10 +116,7 @@ impl Constellation {
             return Vec::new();
         };
         next.iter()
-            .filter(|n| {
-                n.lane == node.lane % next.len()
-                    || n.lane == (node.lane + 1) % next.len()
-            })
+            .filter(|n| n.lane == node.lane % next.len() || n.lane == (node.lane + 1) % next.len())
             .copied()
             .collect()
     }
@@ -225,7 +222,8 @@ impl Run {
     }
 
     pub fn board_seed(&self, id: usize) -> u64 {
-        self.seed.wrapping_add((id as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15))
+        self.seed
+            .wrapping_add((id as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15))
     }
 
     /// A choice is committed only after a fresh board can be dealt.
@@ -292,7 +290,10 @@ impl Run {
             Reward::Flux(amount) => self.flux = self.flux.saturating_add(amount),
         }
         self.rewards.clear();
-        self.phase = if self.current().is_some_and(|n| n.encounter == Encounter::Guardian) {
+        self.phase = if self
+            .current()
+            .is_some_and(|n| n.encounter == Encounter::Guardian)
+        {
             Phase::Complete
         } else {
             Phase::Map
