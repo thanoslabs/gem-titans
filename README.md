@@ -29,6 +29,6 @@ For local development, install the pinned Trunk version from `.tool-versions`, t
 - Click a highlighted constellation node or press 1–3 to choose a route; 1–3 also chooses one post-trial reward. R starts a new run; S starts a free sandbox; F toggles fast playback. Enter advances a cleared sandbox trial.
 - 1–5: toggle prototype relics; Q: rotate their activation order.
 - Z/X: cycle crafting source/destination; B: remove; C: convert; V: duplicate; N: acquire.
-- Free relic and collection editing is restricted to sandbox mode, before a trial or after victory. Normal runs earn Flux and select one reward after a successful trial.
+- Free relic and collection editing is restricted to sandbox mode, before a trial or after victory. Normal runs earn Flux and select one reward after a successful trial. At Sanctum, 1–5 buys an unowned relic for 35 Flux; at Forge, Z/X selects colors and C/V/N converts, duplicates or acquires; at Shrine, Z/B selects and removes. Enter leaves the encounter. Q rotates relics before a trial or between encounters. All prices are playtest balance values.
 
  See [design](docs/game-design.md), [art direction](docs/visual-style.md), and [milestones](docs/milestones.md).

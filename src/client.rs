@@ -3,7 +3,7 @@ use gem_titans::{
     board::{Board, Cell, Kind},
     movement::Drag,
     relic::Relic,
-    run::{Mode, Node, Phase, Run},
+    run::{ACQUIRE_PRICE, CONVERT_PRICE, DUPLICATE_PRICE, Encounter, Mode, Node, Phase, RELIC_PRICE, REMOVE_PRICE, Run},
     trial::{CollectionEdit, Outcome, Trial},
 };
 
@@ -314,7 +314,9 @@ fn craft_input(
     mut crafting: ResMut<Crafting>,
     mut game: ResMut<Game>,
 ) {
-    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() || game.1.mode() != Mode::Sandbox {
+    let sandbox = game.1.mode() == Mode::Sandbox;
+    let crafting_visit = game.1.visiting(Encounter::Forge) || game.1.visiting(Encounter::Shrine);
+    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() || (!sandbox && !crafting_visit) {
         return;
     }
     if keys.just_pressed(KeyCode::KeyZ) {
@@ -332,10 +334,12 @@ fn craft_input(
         (KeyCode::KeyN, CollectionEdit::Acquire(from)),
     ] {
         if keys.just_pressed(key) {
-            crafting.message = if game.0.craft(edit, seed.0.wrapping_add(1)) {
+            let Game(trial, run) = &mut *game;
+            let success = if sandbox { trial.craft(edit, seed.0.wrapping_add(1)) } else { run.craft(edit, trial) };
+            crafting.message = if success {
                 "Collection updated".into()
             } else {
-                "Pool limit / invalid edit".into()
+                "Invalid edit or insufficient Flux".into()
             };
         }
     }
@@ -371,10 +375,13 @@ fn relic_input(
     playback: Res<Playback>,
     movement: Res<Movement>,
     mut game: ResMut<Game>,
+    mut crafting: ResMut<Crafting>,
 ) {
     if playback.active || movement.drag.is_some() || !game.0.can_edit_build() {
         return;
     }
+    let sandbox = game.1.mode() == Mode::Sandbox;
+    let shop = game.1.visiting(Encounter::Sanctum);
     for (key, relic) in [
         KeyCode::Digit1,
         KeyCode::Digit2,
@@ -386,7 +393,12 @@ fn relic_input(
     .zip(Relic::ALL)
     {
         if keys.just_pressed(key) {
-            game.0.toggle_relic(relic);
+            if sandbox {
+                game.0.toggle_relic(relic);
+            } else if shop {
+                let Game(trial, run) = &mut *game;
+                crafting.message = if run.buy_relic(relic, trial) { "Relic acquired".into() } else { "Already owned, full or insufficient Flux".into() };
+            }
         }
     }
     if keys.just_pressed(KeyCode::KeyQ) {
@@ -414,7 +426,7 @@ fn relic_text(game: Res<Game>, mut labels: Query<&mut Text2d, With<RelicText>>) 
     value.push_str(if game.1.mode() == Mode::Sandbox && game.0.can_edit_build() {
         "1-5: Equip / remove\nQ: Rotate order"
     } else {
-        "Build locked for trial"
+        "Q: Rotate before trial"
     });
     for mut label in &mut labels {
         label.0 = value.clone();
@@ -731,11 +743,12 @@ fn map_label(commands: &mut Commands, text: String, pos: Vec2, size: f32, color:
 fn map_overlay(
     mut commands: Commands,
     game: Res<Game>,
+    crafting: Res<Crafting>,
     visuals: Query<Entity, With<MapVisual>>,
     mut previous: Local<Option<Run>>,
 ) {
     let run = &game.1;
-    if previous.as_ref() == Some(run) {
+    if previous.as_ref() == Some(run) && !(run.phase() == Phase::Visit && crafting.is_changed()) {
         return;
     }
     *previous = Some(run.clone());
@@ -810,8 +823,35 @@ fn map_overlay(
             map_label(&mut commands, "Choose a lit node (click or 1-3)".into(), Vec2::new(25., -195.), 13., gold);
         }
         Phase::Visit => {
-            let name = run.current().map_or("Encounter", |node| node.encounter.name());
-            map_label(&mut commands, format!("{name}\n\nComing soon\nEnter: Continue"), BOARD_CENTER, 22., gold);
+            let Some(node) = run.current() else {
+                return;
+            };
+            map_label(&mut commands, format!("{}   |   {} Flux", node.encounter.name(), run.flux()), Vec2::new(25., 183.), 21., gold);
+            match node.encounter {
+                Encounter::Sanctum => {
+                    for (index, relic) in Relic::ALL.into_iter().enumerate() {
+                        let price = if game.0.relics().equipped().contains(&relic) {
+                            "Owned".into()
+                        } else {
+                            format!("{RELIC_PRICE} Flux")
+                        };
+                        map_label(&mut commands, format!("[{}] {}  •  {price}\n{}", index + 1, relic.name(), relic.description()), Vec2::new(25., 120. - index as f32 * 55.), 14., gold);
+                    }
+                }
+                Encounter::Forge | Encounter::Shrine => {
+                    let source = Kind::ALL[crafting.source];
+                    let destination = Kind::ALL[crafting.destination];
+                    let options = if node.encounter == Encounter::Forge {
+                        format!("X: Target {destination:?}\nC: Convert ({CONVERT_PRICE} Flux)\nV: Duplicate ({DUPLICATE_PRICE} Flux)\nN: Acquire ({ACQUIRE_PRICE} Flux)")
+                    } else {
+                        format!("B: Remove ({REMOVE_PRICE} Flux)")
+                    };
+                    map_label(&mut commands, format!("Z: Source {source:?}\n{options}"), Vec2::new(25., 30.), 20., gold);
+                }
+                _ => {}
+            }
+            map_label(&mut commands, crafting.message.clone(), Vec2::new(25., -145.), 12., muted);
+            map_label(&mut commands, "Enter: Leave encounter".into(), Vec2::new(25., -185.), 14., gold);
         }
         Phase::Complete => map_label(&mut commands, "ASCENSION CLEARED!\nR: New run".into(), BOARD_CENTER, 25., gold),
         Phase::Failed => map_label(&mut commands, "RUN ENDED\nR: New run".into(), BOARD_CENTER, 25., gold),
