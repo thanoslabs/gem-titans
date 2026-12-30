@@ -384,7 +384,10 @@ fn pool_text(
         r + s + e + a + t + o,
         Kind::ALL[crafting.source],
         Kind::ALL[crafting.destination],
-        if game.1.mode() == Mode::Sandbox && game.0.can_edit_build() {
+        if (game.1.mode() == Mode::Sandbox && game.0.can_edit_build())
+            || game.1.visiting(Encounter::Forge)
+            || game.1.visiting(Encounter::Shrine)
+        {
             crafting.message.as_str()
         } else {
             "Crafting locked"
@@ -670,14 +673,15 @@ fn score_text(
     } else {
         match trial.outcome {
             Outcome::Playing => "Drag to match",
-            Outcome::Won => "CLEARED!\nEnter: sandbox next",
+            Outcome::Won if game.1.mode() == Mode::Sandbox => "CLEARED!\nEnter: sandbox next",
+            Outcome::Won => "CLEARED!",
             Outcome::Lost => "TRIAL FAILED",
             Outcome::InvalidBoard => "BOARD BLOCKED",
         }
     };
     let combos: usize = trial.last.waves.iter().map(|w| w.formations.len()).sum();
     let value = format!(
-        "STAGE {}\n{}\nFLUX {}\n\nTARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: Run  S: Sandbox  T: Tutorial",
+        "STAGE {}\n{}\nFLUX {}\n\nTARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: New run\nS: Sandbox\nT: Tutorial",
         trial.stage.number,
         trial.stage.name(),
         game.1.flux(),
@@ -895,7 +899,12 @@ fn map_overlay(
                 ));
                 let prefix = index.map_or(String::new(), |i| format!("[{}] ", i + 1));
                 let detail = if node.encounter.combat() {
-                    format!("{} pts\n{}", node.stage.target, node.stage.name())
+                    format!(
+                        "{} pts / +{}F\n{}",
+                        node.stage.target,
+                        node.encounter.base_flux(),
+                        node.stage.name()
+                    )
                 } else {
                     "Build encounter".into()
                 };
@@ -916,7 +925,7 @@ fn map_overlay(
                         "TUTORIAL: Choose a lit build encounter".into()
                     }
                 } else {
-                    "Choose a lit node (click or 1-3)".into()
+                    "Click / 1-3 to choose   T: Tutorial".into()
                 },
                 Vec2::new(25., -195.),
                 13.,

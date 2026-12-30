@@ -33,6 +33,15 @@ impl Encounter {
         }
     }
 
+    pub fn base_flux(self) -> u32 {
+        match self {
+            Self::Trial => 20,
+            Self::Elite => 35,
+            Self::Guardian => 50,
+            Self::Sanctum | Self::Forge | Self::Shrine => 0,
+        }
+    }
+
     pub fn combat(self) -> bool {
         matches!(self, Self::Trial | Self::Elite | Self::Guardian)
     }
@@ -277,12 +286,7 @@ impl Run {
                 let Some(node) = self.current() else {
                     return;
                 };
-                let base = match node.encounter {
-                    Encounter::Elite => 35,
-                    Encounter::Guardian => 50,
-                    _ => 20,
-                };
-                self.last_earned = base + trial.turns_left * 5;
+                self.last_earned = node.encounter.base_flux() + trial.turns_left * 5;
                 self.flux = self.flux.saturating_add(self.last_earned);
                 let mut choices: Vec<_> = Relic::ALL
                     .into_iter()
@@ -427,7 +431,11 @@ mod tests {
             assert!(run.choose(first.id, &mut trial));
             assert_eq!(trial.stage.target, 60);
             assert_eq!(trial.drag_ms(), 10_000);
-            trial.outcome = Outcome::Won;
+            let (a, b) = crate::resolution::suggested_swap(trial.board()).unwrap();
+            let mut drag = trial.begin_drag(a).unwrap();
+            trial.move_drag(&mut drag, b, 0);
+            trial.finish_drag(drag);
+            assert_eq!(trial.outcome, Outcome::Won);
             run.settle(&trial);
             assert!(run.choose_reward(0, &mut trial));
             let choices = run.available();
