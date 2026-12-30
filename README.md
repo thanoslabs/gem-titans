@@ -26,9 +26,9 @@ For local development, install the pinned Trunk version from `.tool-versions`, t
 ### Controls
 
 - Hold and drag a gem, release to resolve (or let the timer expire).
-- Enter: advance a cleared trial; R: start a new run; F: toggle fast playback.
+- Click a highlighted constellation node or press 1–3 to choose a route; 1–3 also chooses one post-trial reward. R starts a new run; S starts a free sandbox; F toggles fast playback. Enter advances a cleared sandbox trial.
 - 1–5: toggle prototype relics; Q: rotate their activation order.
 - Z/X: cycle crafting source/destination; B: remove; C: convert; V: duplicate; N: acquire.
-- Relic and collection editing is free in this playtest, and locked after the first committed move until victory.
+- Free relic and collection editing is restricted to sandbox mode, before a trial or after victory. Normal runs earn Flux and select one reward after a successful trial.
 
  See [design](docs/game-design.md), [art direction](docs/visual-style.md), and [milestones](docs/milestones.md).

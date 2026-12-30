@@ -1,4 +1,5 @@
 use crate::{
+    relic::Relic,
     resolution::Rng,
     trial::{Modifier, Outcome, Stage, Trial},
 };
@@ -129,8 +130,30 @@ pub enum Phase {
     Map,
     Trial,
     Visit,
+    Reward,
     Complete,
     Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Journey,
+    Sandbox,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reward {
+    Relic(Relic),
+    Flux(u32),
+}
+
+impl Reward {
+    pub fn name(self) -> String {
+        match self {
+            Self::Relic(relic) => format!("{}\n{}", relic.name(), relic.description()),
+            Self::Flux(amount) => format!("+{amount} Flux"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +162,10 @@ pub struct Run {
     pub map: Constellation,
     phase: Phase,
     path: Vec<usize>,
+    mode: Mode,
+    flux: u32,
+    rewards: Vec<Reward>,
+    last_earned: u32,
 }
 
 impl Run {
@@ -148,7 +175,34 @@ impl Run {
             map: Constellation::generate(seed),
             phase: Phase::Map,
             path: Vec::new(),
+            mode: Mode::Journey,
+            flux: 40,
+            rewards: Vec::new(),
+            last_earned: 0,
         }
+    }
+
+    pub fn sandbox(seed: u64) -> Self {
+        let mut run = Self::new(seed);
+        run.mode = Mode::Sandbox;
+        run.phase = Phase::Trial;
+        run
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    pub fn flux(&self) -> u32 {
+        self.flux
+    }
+
+    pub fn last_earned(&self) -> u32 {
+        self.last_earned
+    }
+
+    pub fn rewards(&self) -> &[Reward] {
+        &self.rewards
     }
 
     pub fn phase(&self) -> Phase {
@@ -192,21 +246,58 @@ impl Run {
         true
     }
 
-    pub fn settle(&mut self, outcome: Outcome) {
-        if self.phase != Phase::Trial {
+    pub fn settle(&mut self, trial: &Trial) {
+        if self.phase != Phase::Trial || self.mode == Mode::Sandbox {
             return;
         }
-        match outcome {
+        match trial.outcome {
             Outcome::Playing => {}
             Outcome::Won => {
-                self.phase = if self.current().is_some_and(|n| n.encounter == Encounter::Guardian) {
-                    Phase::Complete
-                } else {
-                    Phase::Map
+                let Some(node) = self.current() else {
+                    return;
                 };
+                let base = match node.encounter {
+                    Encounter::Elite => 35,
+                    Encounter::Guardian => 50,
+                    _ => 20,
+                };
+                self.last_earned = base + trial.turns_left * 5;
+                self.flux = self.flux.saturating_add(self.last_earned);
+                let mut choices: Vec<_> = Relic::ALL
+                    .into_iter()
+                    .filter(|r| !trial.relics().equipped().contains(r))
+                    .collect();
+                Rng::new(self.board_seed(node.id)).shuffle(&mut choices);
+                self.rewards = choices.into_iter().take(2).map(Reward::Relic).collect();
+                self.rewards.push(Reward::Flux(15));
+                self.phase = Phase::Reward;
             }
             Outcome::Lost | Outcome::InvalidBoard => self.phase = Phase::Failed,
         }
+    }
+
+    pub fn choose_reward(&mut self, index: usize, trial: &mut Trial) -> bool {
+        if self.phase != Phase::Reward || trial.outcome != Outcome::Won {
+            return false;
+        }
+        let Some(&reward) = self.rewards.get(index) else {
+            return false;
+        };
+        match reward {
+            Reward::Relic(relic) => {
+                if trial.relics().equipped().contains(&relic) || !trial.toggle_relic(relic) {
+                    return false;
+                }
+            }
+            Reward::Flux(amount) => self.flux = self.flux.saturating_add(amount),
+        }
+        self.rewards.clear();
+        self.phase = if self.current().is_some_and(|n| n.encounter == Encounter::Guardian) {
+            Phase::Complete
+        } else {
+            Phase::Map
+        };
+        true
     }
 
     pub fn leave_visit(&mut self) -> bool {
@@ -257,7 +348,16 @@ mod tests {
         assert!(run.choose(first.id, &mut trial));
         assert!(!run.choose(first.id, &mut trial));
         let collection = trial.collection();
-        run.settle(Outcome::Won);
+        trial.outcome = Outcome::Won;
+        run.settle(&trial);
+        let earned = run.flux();
+        assert_eq!(run.phase(), Phase::Reward);
+        run.settle(&trial);
+        assert_eq!(run.flux(), earned);
+        let choice = run.rewards().len() - 1;
+        assert!(run.choose_reward(choice, &mut trial));
+        assert!(!run.choose_reward(choice, &mut trial));
+        assert_eq!(run.flux(), earned + 15);
         assert_eq!(run.phase(), Phase::Map);
         let next = run.available()[0];
         assert_ne!(first.id, next.id);

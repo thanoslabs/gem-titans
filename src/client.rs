@@ -3,7 +3,7 @@ use gem_titans::{
     board::{Board, Cell, Kind},
     movement::Drag,
     relic::Relic,
-    run::{Node, Phase, Run},
+    run::{Mode, Node, Phase, Run},
     trial::{CollectionEdit, Outcome, Trial},
 };
 
@@ -314,7 +314,7 @@ fn craft_input(
     mut crafting: ResMut<Crafting>,
     mut game: ResMut<Game>,
 ) {
-    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() || game.1.phase() == Phase::Map {
+    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() || game.1.mode() != Mode::Sandbox {
         return;
     }
     if keys.just_pressed(KeyCode::KeyZ) {
@@ -355,7 +355,7 @@ fn pool_text(
         r + s + e + a + t + o,
         Kind::ALL[crafting.source],
         Kind::ALL[crafting.destination],
-        if game.0.can_edit_build() {
+        if game.1.mode() == Mode::Sandbox && game.0.can_edit_build() {
             crafting.message.as_str()
         } else {
             "Crafting locked"
@@ -411,7 +411,7 @@ fn relic_text(game: Res<Game>, mut labels: Query<&mut Text2d, With<RelicText>>) 
             relic.description()
         ));
     }
-    value.push_str(if game.0.can_edit_build() {
+    value.push_str(if game.1.mode() == Mode::Sandbox && game.0.can_edit_build() {
         "1-5: Equip / remove\nQ: Rotate order"
     } else {
         "Build locked for trial"
@@ -584,11 +584,11 @@ fn restart(
     mut selection: ResMut<Selection>,
     mut playback: ResMut<Playback>,
 ) {
-    if keys.just_pressed(KeyCode::KeyR) {
+    if keys.just_pressed(KeyCode::KeyR) || keys.just_pressed(KeyCode::KeyS) {
         seed.0 = seed.0.wrapping_add(1);
         if let Some(trial) = Trial::new(8, 8, seed.0) {
             game.0 = trial;
-            game.1 = Run::new(seed.0);
+            game.1 = if keys.just_pressed(KeyCode::KeyS) { Run::sandbox(seed.0) } else { Run::new(seed.0) };
             playback.active = false;
             movement.drag = None;
             selection.0 = None;
@@ -610,16 +610,17 @@ fn score_text(
     } else {
         match trial.outcome {
             Outcome::Playing => "Drag to match",
-            Outcome::Won => "CLEARED!",
+            Outcome::Won => "CLEARED!\nEnter: sandbox next",
             Outcome::Lost => "TRIAL FAILED",
             Outcome::InvalidBoard => "BOARD BLOCKED",
         }
     };
     let combos: usize = trial.last.waves.iter().map(|w| w.formations.len()).sum();
     let value = format!(
-        "STAGE {}\n{}\n\nTARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: New run",
+        "STAGE {}\n{}\nFLUX {}\n\nTARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: New run / S: Sandbox",
         trial.stage.number,
         trial.stage.name(),
+        game.1.flux(),
         trial.stage.target,
         if playback.active {
             let earned = trial
@@ -670,7 +671,24 @@ fn run_input(
     }
     let Game(trial, run) = &mut *game;
     if run.phase() == Phase::Trial {
-        run.settle(trial.outcome);
+        if run.mode() == Mode::Sandbox {
+            if keys.just_pressed(KeyCode::Enter)
+                && let Some(next) = trial.next_stage(run.seed.wrapping_add(u64::from(trial.stage.number)))
+            {
+                *trial = next;
+            }
+        } else {
+            run.settle(trial);
+        }
+        return;
+    }
+    if run.phase() == Phase::Reward {
+        for (index, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3].into_iter().enumerate() {
+            if keys.just_pressed(key) {
+                run.choose_reward(index, trial);
+                break;
+            }
+        }
         return;
     }
     if run.phase() == Phase::Visit && keys.just_pressed(KeyCode::Enter) {
@@ -735,8 +753,15 @@ fn map_overlay(
         Transform::from_xyz(25., 15., 20.),
     ));
     match run.phase() {
+        Phase::Reward => {
+            map_label(&mut commands, format!("TRIAL CLEARED\n+{} Flux  |  Balance {}", run.last_earned(), run.flux()), Vec2::new(25., 150.), 21., gold);
+            for (index, reward) in run.rewards().iter().enumerate() {
+                map_label(&mut commands, format!("[{}] {}", index + 1, reward.name()), Vec2::new(25., 60. - index as f32 * 85.), 16., gold);
+            }
+            map_label(&mut commands, "Choose one reward (1-3)".into(), Vec2::new(25., -175.), 14., muted);
+        }
         Phase::Map => {
-            map_label(&mut commands, "ASCENSION I".into(), Vec2::new(25., 216.), 18., gold);
+            map_label(&mut commands, format!("ASCENSION I   |   {} Flux", run.flux()), Vec2::new(25., 216.), 18., gold);
             let available = run.available();
             for node in run.map.layers().iter().flatten() {
                 let from = node_position(run, *node);
