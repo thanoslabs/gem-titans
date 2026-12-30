@@ -121,10 +121,7 @@ impl Constellation {
             return Vec::new();
         };
         next.iter()
-            .filter(|n| {
-                n.lane == node.lane % next.len()
-                    || n.lane == (node.lane + 1) % next.len()
-            })
+            .filter(|n| n.lane == node.lane % next.len() || n.lane == (node.lane + 1) % next.len())
             .copied()
             .collect()
     }
@@ -248,7 +245,8 @@ impl Run {
     }
 
     pub fn board_seed(&self, id: usize) -> u64 {
-        self.seed.wrapping_add((id as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15))
+        self.seed
+            .wrapping_add((id as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15))
     }
 
     /// A choice is committed only after a fresh board can be dealt.
@@ -315,7 +313,10 @@ impl Run {
             Reward::Flux(amount) => self.flux = self.flux.saturating_add(amount),
         }
         self.rewards.clear();
-        self.phase = if self.current().is_some_and(|n| n.encounter == Encounter::Guardian) {
+        self.phase = if self
+            .current()
+            .is_some_and(|n| n.encounter == Encounter::Guardian)
+        {
             Phase::Complete
         } else {
             Phase::Map
@@ -358,9 +359,15 @@ impl Run {
             return false;
         }
         // A paid edit must not invalidate any immediate combat route.
-        if next_nodes.iter().filter(|node| node.encounter.combat()).any(|node| {
-            candidate.redeal_stage(self.board_seed(node.id), node.stage).is_none()
-        }) {
+        if next_nodes
+            .iter()
+            .filter(|node| node.encounter.combat())
+            .any(|node| {
+                candidate
+                    .redeal_stage(self.board_seed(node.id), node.stage)
+                    .is_none()
+            })
+        {
             return false;
         }
         *trial = candidate;
@@ -372,7 +379,11 @@ impl Run {
         if self.phase != Phase::Visit {
             return false;
         }
-        self.phase = if self.mode == Mode::Tutorial { Phase::Complete } else { Phase::Map };
+        self.phase = if self.mode == Mode::Tutorial {
+            Phase::Complete
+        } else {
+            Phase::Map
+        };
         true
     }
 }
@@ -439,14 +450,22 @@ mod tests {
         assert_eq!(trial, before);
         assert_eq!(run.flux(), 40);
         trial.outcome = Outcome::Won;
-        let shop = run.map.layers()[1].iter().find(|n| n.encounter == Encounter::Sanctum).unwrap().id;
+        let shop = run.map.layers()[1]
+            .iter()
+            .find(|n| n.encounter == Encounter::Sanctum)
+            .unwrap()
+            .id;
         run.path.push(shop);
         run.phase = Phase::Visit;
         assert!(run.buy_relic(Relic::SolarCore, &mut trial));
         assert!(!run.buy_relic(Relic::SolarCore, &mut trial));
         assert!(!run.buy_relic(Relic::Spectrum, &mut trial));
         assert_eq!(run.flux(), 5);
-        let forge = run.map.layers()[1].iter().find(|n| n.encounter == Encounter::Forge).unwrap().id;
+        let forge = run.map.layers()[1]
+            .iter()
+            .find(|n| n.encounter == Encounter::Forge)
+            .unwrap()
+            .id;
         run.path = vec![forge];
         run.flux = 40;
         let snapshot = trial.clone();

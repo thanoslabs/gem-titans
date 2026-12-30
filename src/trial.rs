@@ -236,13 +236,8 @@ impl Trial {
 
     pub(crate) fn redeal_stage(&self, seed: u64, stage: Stage) -> Option<Self> {
         let gems = self.collection();
-        let mut next = Self::from_collection(
-            self.board.width(),
-            self.board.height(),
-            seed,
-            stage,
-            gems,
-        )?;
+        let mut next =
+            Self::from_collection(self.board.width(), self.board.height(), seed, stage, gems)?;
         next.relics = self.relics.clone();
         next.next_id = self.next_id;
         Some(next)

@@ -4,7 +4,10 @@ use gem_titans::{
     movement::Drag,
     relic::Relic,
     resolution::suggested_swap,
-    run::{ACQUIRE_PRICE, CONVERT_PRICE, DUPLICATE_PRICE, Encounter, Mode, Node, Phase, RELIC_PRICE, REMOVE_PRICE, Run},
+    run::{
+        ACQUIRE_PRICE, CONVERT_PRICE, DUPLICATE_PRICE, Encounter, Mode, Node, Phase, RELIC_PRICE,
+        REMOVE_PRICE, Run,
+    },
     trial::{CollectionEdit, Outcome, Trial},
 };
 
@@ -76,33 +79,33 @@ pub fn install(app: &mut App) {
         Trial::new(8, 8, 42).expect("valid starting trial"),
         Run::new(42),
     ))
-        .insert_resource(Seed(42))
-        .init_resource::<Selection>()
-        .init_resource::<Movement>()
-        .init_resource::<Playback>()
-        .init_resource::<Crafting>()
-        .add_systems(Startup, setup)
-        .add_systems(
-            Update,
-            (
-                restart,
-                relic_input,
-                craft_input,
-                drag_input,
-                advance_playback,
-                run_input,
-                render,
-                map_overlay,
-                slide,
-                timer_text,
-                score_text,
-                cascade_text,
-                relic_text,
-                pool_text,
-                tutorial_text,
-            )
-                .chain(),
-        );
+    .insert_resource(Seed(42))
+    .init_resource::<Selection>()
+    .init_resource::<Movement>()
+    .init_resource::<Playback>()
+    .init_resource::<Crafting>()
+    .add_systems(Startup, setup)
+    .add_systems(
+        Update,
+        (
+            restart,
+            relic_input,
+            craft_input,
+            drag_input,
+            advance_playback,
+            run_input,
+            render,
+            map_overlay,
+            slide,
+            timer_text,
+            score_text,
+            cascade_text,
+            relic_text,
+            pool_text,
+            tutorial_text,
+        )
+            .chain(),
+    );
 }
 
 fn setup(mut commands: Commands) {
@@ -330,7 +333,11 @@ fn craft_input(
 ) {
     let sandbox = game.1.mode() == Mode::Sandbox;
     let crafting_visit = game.1.visiting(Encounter::Forge) || game.1.visiting(Encounter::Shrine);
-    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() || (!sandbox && !crafting_visit) {
+    if playback.active
+        || movement.drag.is_some()
+        || !game.0.can_edit_build()
+        || (!sandbox && !crafting_visit)
+    {
         return;
     }
     if keys.just_pressed(KeyCode::KeyZ) {
@@ -349,7 +356,11 @@ fn craft_input(
     ] {
         if keys.just_pressed(key) {
             let Game(trial, run) = &mut *game;
-            let success = if sandbox { trial.craft(edit, seed.0.wrapping_add(1)) } else { run.craft(edit, trial) };
+            let success = if sandbox {
+                trial.craft(edit, seed.0.wrapping_add(1))
+            } else {
+                run.craft(edit, trial)
+            };
             crafting.message = if success {
                 "Collection updated".into()
             } else {
@@ -411,7 +422,11 @@ fn relic_input(
                 game.0.toggle_relic(relic);
             } else if shop {
                 let Game(trial, run) = &mut *game;
-                crafting.message = if run.buy_relic(relic, trial) { "Relic acquired".into() } else { "Already owned, full or insufficient Flux".into() };
+                crafting.message = if run.buy_relic(relic, trial) {
+                    "Relic acquired".into()
+                } else {
+                    "Already owned, full or insufficient Flux".into()
+                };
             }
         }
     }
@@ -437,11 +452,13 @@ fn relic_text(game: Res<Game>, mut labels: Query<&mut Text2d, With<RelicText>>) 
             relic.description()
         ));
     }
-    value.push_str(if game.1.mode() == Mode::Sandbox && game.0.can_edit_build() {
-        "1-5: Equip / remove\nQ: Rotate order"
-    } else {
-        "Q: Rotate before trial"
-    });
+    value.push_str(
+        if game.1.mode() == Mode::Sandbox && game.0.can_edit_build() {
+            "1-5: Equip / remove\nQ: Rotate order"
+        } else {
+            "Q: Rotate before trial"
+        },
+    );
     for mut label in &mut labels {
         label.0 = value.clone();
     }
@@ -515,7 +532,10 @@ fn render(
     } else {
         game.0.board()
     };
-    if !playback.active && game.1.mode() == Mode::Tutorial && game.1.phase() == Phase::Trial && selection.0.is_none()
+    if !playback.active
+        && game.1.mode() == Mode::Tutorial
+        && game.1.phase() == Phase::Trial
+        && selection.0.is_none()
         && let Some((a, b)) = suggested_swap(board)
     {
         marked.extend([board.index(a).unwrap(), board.index(b).unwrap()]);
@@ -615,11 +635,20 @@ fn restart(
     mut selection: ResMut<Selection>,
     mut playback: ResMut<Playback>,
 ) {
-    if keys.just_pressed(KeyCode::KeyR) || keys.just_pressed(KeyCode::KeyS) || keys.just_pressed(KeyCode::KeyT) {
+    if keys.just_pressed(KeyCode::KeyR)
+        || keys.just_pressed(KeyCode::KeyS)
+        || keys.just_pressed(KeyCode::KeyT)
+    {
         seed.0 = seed.0.wrapping_add(1);
         if let Some(trial) = Trial::new(8, 8, seed.0) {
             game.0 = trial;
-            game.1 = if keys.just_pressed(KeyCode::KeyT) { Run::tutorial(seed.0) } else if keys.just_pressed(KeyCode::KeyS) { Run::sandbox(seed.0) } else { Run::new(seed.0) };
+            game.1 = if keys.just_pressed(KeyCode::KeyT) {
+                Run::tutorial(seed.0)
+            } else if keys.just_pressed(KeyCode::KeyS) {
+                Run::sandbox(seed.0)
+            } else {
+                Run::new(seed.0)
+            };
             playback.active = false;
             movement.drag = None;
             selection.0 = None;
@@ -686,7 +715,10 @@ struct MapVisual;
 
 fn node_position(game: &Run, node: Node) -> Vec2 {
     let width = game.map.layers()[node.layer].len() as f32;
-    Vec2::new(25. + (node.lane as f32 + 0.5 - width / 2.) * 140., -145. + node.layer as f32 * 78.)
+    Vec2::new(
+        25. + (node.lane as f32 + 0.5 - width / 2.) * 140.,
+        -145. + node.layer as f32 * 78.,
+    )
 }
 
 fn run_input(
@@ -704,7 +736,8 @@ fn run_input(
     if run.phase() == Phase::Trial {
         if run.mode() == Mode::Sandbox {
             if keys.just_pressed(KeyCode::Enter)
-                && let Some(next) = trial.next_stage(run.seed.wrapping_add(u64::from(trial.stage.number)))
+                && let Some(next) =
+                    trial.next_stage(run.seed.wrapping_add(u64::from(trial.stage.number)))
             {
                 *trial = next;
             }
@@ -714,7 +747,10 @@ fn run_input(
         return;
     }
     if run.phase() == Phase::Reward {
-        for (index, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3].into_iter().enumerate() {
+        for (index, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
+            .into_iter()
+            .enumerate()
+        {
             if keys.just_pressed(key) {
                 run.choose_reward(index, trial);
                 break;
@@ -786,14 +822,46 @@ fn map_overlay(
     ));
     match run.phase() {
         Phase::Reward => {
-            map_label(&mut commands, format!("TRIAL CLEARED\n+{} Flux  |  Balance {}", run.last_earned(), run.flux()), Vec2::new(25., 150.), 21., gold);
+            map_label(
+                &mut commands,
+                format!(
+                    "TRIAL CLEARED\n+{} Flux  |  Balance {}",
+                    run.last_earned(),
+                    run.flux()
+                ),
+                Vec2::new(25., 150.),
+                21.,
+                gold,
+            );
             for (index, reward) in run.rewards().iter().enumerate() {
-                map_label(&mut commands, format!("[{}] {}", index + 1, reward.name()), Vec2::new(25., 60. - index as f32 * 85.), 16., gold);
+                map_label(
+                    &mut commands,
+                    format!("[{}] {}", index + 1, reward.name()),
+                    Vec2::new(25., 60. - index as f32 * 85.),
+                    16.,
+                    gold,
+                );
             }
-            map_label(&mut commands, if run.mode() == Mode::Tutorial { "TUTORIAL: Choose a relic or Flux (1-3)".into() } else { "Choose one reward (1-3)".into() }, Vec2::new(25., -175.), 14., muted);
+            map_label(
+                &mut commands,
+                if run.mode() == Mode::Tutorial {
+                    "TUTORIAL: Choose a relic or Flux (1-3)".into()
+                } else {
+                    "Choose one reward (1-3)".into()
+                },
+                Vec2::new(25., -175.),
+                14.,
+                muted,
+            );
         }
         Phase::Map => {
-            map_label(&mut commands, format!("ASCENSION I   |   {} Flux", run.flux()), Vec2::new(25., 216.), 18., gold);
+            map_label(
+                &mut commands,
+                format!("ASCENSION I   |   {} Flux", run.flux()),
+                Vec2::new(25., 216.),
+                18.,
+                gold,
+            );
             let available = run.available();
             for node in run.map.layers().iter().flatten() {
                 let from = node_position(run, *node);
@@ -839,13 +907,33 @@ fn map_overlay(
                     if index.is_some() { gold } else { muted },
                 );
             }
-            map_label(&mut commands, if run.mode() == Mode::Tutorial { if run.path().is_empty() { "TUTORIAL: Choose a lit trial (click or 1-3)".into() } else { "TUTORIAL: Choose a lit build encounter".into() } } else { "Choose a lit node (click or 1-3)".into() }, Vec2::new(25., -195.), 13., gold);
+            map_label(
+                &mut commands,
+                if run.mode() == Mode::Tutorial {
+                    if run.path().is_empty() {
+                        "TUTORIAL: Choose a lit trial (click or 1-3)".into()
+                    } else {
+                        "TUTORIAL: Choose a lit build encounter".into()
+                    }
+                } else {
+                    "Choose a lit node (click or 1-3)".into()
+                },
+                Vec2::new(25., -195.),
+                13.,
+                gold,
+            );
         }
         Phase::Visit => {
             let Some(node) = run.current() else {
                 return;
             };
-            map_label(&mut commands, format!("{}   |   {} Flux", node.encounter.name(), run.flux()), Vec2::new(25., 183.), 21., gold);
+            map_label(
+                &mut commands,
+                format!("{}   |   {} Flux", node.encounter.name(), run.flux()),
+                Vec2::new(25., 183.),
+                21.,
+                gold,
+            );
             match node.encounter {
                 Encounter::Sanctum => {
                     for (index, relic) in Relic::ALL.into_iter().enumerate() {
@@ -854,26 +942,77 @@ fn map_overlay(
                         } else {
                             format!("{RELIC_PRICE} Flux")
                         };
-                        map_label(&mut commands, format!("[{}] {}  •  {price}\n{}", index + 1, relic.name(), relic.description()), Vec2::new(25., 120. - index as f32 * 55.), 14., gold);
+                        map_label(
+                            &mut commands,
+                            format!(
+                                "[{}] {}  •  {price}\n{}",
+                                index + 1,
+                                relic.name(),
+                                relic.description()
+                            ),
+                            Vec2::new(25., 120. - index as f32 * 55.),
+                            14.,
+                            gold,
+                        );
                     }
                 }
                 Encounter::Forge | Encounter::Shrine => {
                     let source = Kind::ALL[crafting.source];
                     let destination = Kind::ALL[crafting.destination];
                     let options = if node.encounter == Encounter::Forge {
-                        format!("X: Target {destination:?}\nC: Convert ({CONVERT_PRICE} Flux)\nV: Duplicate ({DUPLICATE_PRICE} Flux)\nN: Acquire ({ACQUIRE_PRICE} Flux)")
+                        format!(
+                            "X: Target {destination:?}\nC: Convert ({CONVERT_PRICE} Flux)\nV: Duplicate ({DUPLICATE_PRICE} Flux)\nN: Acquire ({ACQUIRE_PRICE} Flux)"
+                        )
                     } else {
                         format!("B: Remove ({REMOVE_PRICE} Flux)")
                     };
-                    map_label(&mut commands, format!("Z: Source {source:?}\n{options}"), Vec2::new(25., 30.), 20., gold);
+                    map_label(
+                        &mut commands,
+                        format!("Z: Source {source:?}\n{options}"),
+                        Vec2::new(25., 30.),
+                        20.,
+                        gold,
+                    );
                 }
                 _ => {}
             }
-            map_label(&mut commands, crafting.message.clone(), Vec2::new(25., -145.), 12., muted);
-            map_label(&mut commands, if run.mode() == Mode::Tutorial { "Try an upgrade, then Enter to finish training".into() } else { "Enter: Leave encounter".into() }, Vec2::new(25., -185.), 14., gold);
+            map_label(
+                &mut commands,
+                crafting.message.clone(),
+                Vec2::new(25., -145.),
+                12.,
+                muted,
+            );
+            map_label(
+                &mut commands,
+                if run.mode() == Mode::Tutorial {
+                    "Try an upgrade, then Enter to finish training".into()
+                } else {
+                    "Enter: Leave encounter".into()
+                },
+                Vec2::new(25., -185.),
+                14.,
+                gold,
+            );
         }
-        Phase::Complete => map_label(&mut commands, if run.mode() == Mode::Tutorial { "TUTORIAL COMPLETE!\nR: Start a real run\nT: Practice again".into() } else { "ASCENSION CLEARED!\nR: New run".into() }, BOARD_CENTER, 25., gold),
-        Phase::Failed => map_label(&mut commands, "RUN ENDED\nR: New run".into(), BOARD_CENTER, 25., gold),
+        Phase::Complete => map_label(
+            &mut commands,
+            if run.mode() == Mode::Tutorial {
+                "TUTORIAL COMPLETE!\nR: Start a real run\nT: Practice again".into()
+            } else {
+                "ASCENSION CLEARED!\nR: New run".into()
+            },
+            BOARD_CENTER,
+            25.,
+            gold,
+        ),
+        Phase::Failed => map_label(
+            &mut commands,
+            "RUN ENDED\nR: New run".into(),
+            BOARD_CENTER,
+            25.,
+            gold,
+        ),
         Phase::Trial => {}
     }
 }
