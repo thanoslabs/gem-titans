@@ -235,17 +235,22 @@ impl Generator {
 /// Useful for opening board validation; timed dragging can create more
 /// possibilities than the single-swap moves checked here.
 pub fn has_simple_match(board: &Board) -> bool {
+    suggested_swap(board).is_some()
+}
+
+/// A deterministic single-swap hint for the guided tutorial.
+pub fn suggested_swap(board: &Board) -> Option<(Cell, Cell)> {
     for y in 0..board.height() {
         for x in 0..board.width() {
             for b in [Cell { x: x + 1, y }, Cell { x, y: y + 1 }] {
                 let mut copy = board.clone();
                 if copy.swap_adjacent(Cell { x, y }, b) && !formations(&copy).is_empty() {
-                    return true;
+                    return Some((Cell { x, y }, b));
                 }
             }
         }
     }
-    false
+    None
 }
 
 #[cfg(test)]

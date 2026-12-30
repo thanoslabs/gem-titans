@@ -144,6 +144,7 @@ pub enum Phase {
 pub enum Mode {
     Journey,
     Sandbox,
+    Tutorial,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,6 +195,19 @@ impl Run {
         run
     }
 
+    pub fn tutorial(seed: u64) -> Self {
+        let mut run = Self::new(seed);
+        run.mode = Mode::Tutorial;
+        run.flux = 60;
+        for node in &mut run.map.layers[0] {
+            node.stage = Stage::with_modifier(1, Modifier::Standard);
+            node.stage.target = 60;
+            node.stage.turns = 8;
+            node.stage.drag_ms = 10_000;
+        }
+        run
+    }
+
     pub fn mode(&self) -> Mode {
         self.mode
     }
@@ -226,7 +240,11 @@ impl Run {
         if self.phase != Phase::Map {
             return Vec::new();
         }
-        self.map.outgoing(self.path.last().copied())
+        let mut choices = self.map.outgoing(self.path.last().copied());
+        if self.mode == Mode::Tutorial && self.path.len() == 1 {
+            choices.retain(|node| !node.encounter.combat());
+        }
+        choices
     }
 
     pub fn board_seed(&self, id: usize) -> u64 {
@@ -354,7 +372,7 @@ impl Run {
         if self.phase != Phase::Visit {
             return false;
         }
-        self.phase = Phase::Map;
+        self.phase = if self.mode == Mode::Tutorial { Phase::Complete } else { Phase::Map };
         true
     }
 }
@@ -387,6 +405,27 @@ mod tests {
             assert!(reachable.is_empty());
         }
         assert_ne!(Constellation::generate(42), Constellation::generate(43));
+    }
+
+    #[test]
+    fn tutorial_teaches_trial_reward_and_build_visit() {
+        for seed in 1..=20 {
+            let mut run = Run::tutorial(seed);
+            let mut trial = Trial::new(8, 8, seed).unwrap();
+            let first = run.available()[0];
+            assert!(run.choose(first.id, &mut trial));
+            assert_eq!(trial.stage.target, 60);
+            assert_eq!(trial.drag_ms(), 10_000);
+            trial.outcome = Outcome::Won;
+            run.settle(&trial);
+            assert!(run.choose_reward(0, &mut trial));
+            let choices = run.available();
+            assert!(!choices.is_empty());
+            assert!(choices.iter().all(|n| !n.encounter.combat()));
+            assert!(run.choose(choices[0].id, &mut trial));
+            assert!(run.leave_visit());
+            assert_eq!(run.phase(), Phase::Complete);
+        }
     }
 
     #[test]
