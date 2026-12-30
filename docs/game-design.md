@@ -28,7 +28,7 @@ All numeric values, content names/effects, scoring weights, reward cadence and s
 ## Turn and trial
 
 1. Plan at leisure; inspect the board, gems, modifiers, relics and usable items.
-2. Pick up a gem and drag through adjacent cells, swapping the held gem with each traversed gem. Default orthogonal movement, revisits allowed. Timer starts at first actual displacement; release or expiry commits the path. Use 5 seconds initially.
+2. Pick up a gem and drag through adjacent cells, swapping the held gem with each traversed gem. Default orthogonal movement, revisits allowed. Timer starts at first actual displacement; release or expiry commits the path. Use 9 seconds initially (7.5 seconds during Temporal Rift).
 3. Resolve all valid formations simultaneously, then effects, clearing, gravity, refill and repeated cascades. No matches resolve during dragging.
 4. Check the trial target after the entire move resolves. Proposed: one committed path consumes one turn even if no match; selection without movement is free. Five turns initially. On reaching the target, finish the trial after resolution, award unused-turn bonuses; failure ends the run if turns expire below target.
 5. Choose rewards or next map node; retain run-wide build.

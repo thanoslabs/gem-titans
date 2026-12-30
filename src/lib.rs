@@ -5,3 +5,4 @@ pub mod movement;
 pub mod relic;
 pub mod resolution;
 pub mod trial;
+pub mod run;

@@ -3,11 +3,12 @@ use gem_titans::{
     board::{Board, Cell, Kind},
     movement::Drag,
     relic::Relic,
+    run::{Node, Phase, Run},
     trial::{CollectionEdit, Outcome, Trial},
 };
 
 #[derive(Resource)]
-struct Game(Trial);
+struct Game(Trial, Run);
 
 #[derive(Resource, Default)]
 struct Selection(Option<Cell>);
@@ -67,7 +68,10 @@ const BOARD_CENTER: Vec2 = Vec2::new(25., 15.);
 const BOARD_EXTENT: f32 = 448.;
 
 pub fn install(app: &mut App) {
-    app.insert_resource(Game(Trial::new(8, 8, 42).expect("valid starting trial")))
+    app.insert_resource(Game(
+        Trial::new(8, 8, 42).expect("valid starting trial"),
+        Run::new(42),
+    ))
         .insert_resource(Seed(42))
         .init_resource::<Selection>()
         .init_resource::<Movement>()
@@ -82,7 +86,9 @@ pub fn install(app: &mut App) {
                 craft_input,
                 drag_input,
                 advance_playback,
+                run_input,
                 render,
+                map_overlay,
                 slide,
                 timer_text,
                 score_text,
@@ -99,7 +105,7 @@ fn setup(mut commands: Commands) {
     label(&mut commands, "GEM TITANS", -340., 268., 28.);
     commands.spawn((
         TimerText,
-        Text2d::new("5.0s"),
+        Text2d::new("9.0s"),
         TextFont {
             font_size: 22.,
             ..default()
@@ -202,7 +208,7 @@ fn drag_input(
     mut movement: ResMut<Movement>,
     mut playback: ResMut<Playback>,
 ) {
-    if playback.active {
+    if playback.active || game.1.phase() != Phase::Trial {
         return;
     }
     let (Ok(window), Ok((camera, transform))) = (windows.single(), cameras.single()) else {
@@ -308,7 +314,7 @@ fn craft_input(
     mut crafting: ResMut<Crafting>,
     mut game: ResMut<Game>,
 ) {
-    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() {
+    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() || game.1.phase() == Phase::Map {
         return;
     }
     if keys.just_pressed(KeyCode::KeyZ) {
@@ -578,17 +584,11 @@ fn restart(
     mut selection: ResMut<Selection>,
     mut playback: ResMut<Playback>,
 ) {
-    if keys.just_pressed(KeyCode::Enter)
-        && !playback.active
-        && let Some(trial) = game.0.next_stage(seed.0.wrapping_add(1))
-    {
-        seed.0 = seed.0.wrapping_add(1);
-        game.0 = trial;
-    }
     if keys.just_pressed(KeyCode::KeyR) {
         seed.0 = seed.0.wrapping_add(1);
         if let Some(trial) = Trial::new(8, 8, seed.0) {
             game.0 = trial;
+            game.1 = Run::new(seed.0);
             playback.active = false;
             movement.drag = None;
             selection.0 = None;
@@ -610,7 +610,7 @@ fn score_text(
     } else {
         match trial.outcome {
             Outcome::Playing => "Drag to match",
-            Outcome::Won => "CLEARED!\nEnter: Next stage",
+            Outcome::Won => "CLEARED!",
             Outcome::Lost => "TRIAL FAILED",
             Outcome::InvalidBoard => "BOARD BLOCKED",
         }
@@ -646,5 +646,150 @@ fn score_text(
     );
     for mut label in &mut labels {
         label.0 = value.clone();
+    }
+}
+
+#[derive(Component)]
+struct MapVisual;
+
+fn node_position(game: &Run, node: Node) -> Vec2 {
+    let width = game.map.layers()[node.layer].len() as f32;
+    Vec2::new(25. + (node.lane as f32 + 0.5 - width / 2.) * 140., -145. + node.layer as f32 * 78.)
+}
+
+fn run_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
+    playback: Res<Playback>,
+    mut game: ResMut<Game>,
+) {
+    if playback.active {
+        return;
+    }
+    let Game(trial, run) = &mut *game;
+    if run.phase() == Phase::Trial {
+        run.settle(trial.outcome);
+        return;
+    }
+    if run.phase() == Phase::Visit && keys.just_pressed(KeyCode::Enter) {
+        run.leave_visit();
+        return;
+    }
+    let available = run.available();
+    let mut chosen = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
+        .into_iter()
+        .zip(&available)
+        .find_map(|(key, node)| keys.just_pressed(key).then_some(node.id));
+    if mouse.just_pressed(MouseButton::Left)
+        && let (Ok(window), Ok((camera, transform))) = (windows.single(), cameras.single())
+        && let Some(pos) = window.cursor_position()
+        && let Ok(world) = camera.viewport_to_world_2d(transform, pos)
+    {
+        chosen = available.iter().find_map(|&node| {
+            let delta = (world - node_position(run, node)).abs();
+            (delta.x < 65. && delta.y < 33.).then_some(node.id)
+        });
+    }
+    if let Some(id) = chosen {
+        run.choose(id, trial);
+    }
+}
+
+fn map_label(commands: &mut Commands, text: String, pos: Vec2, size: f32, color: Color) {
+    commands.spawn((
+        MapVisual,
+        Text2d::new(text),
+        TextFont {
+            font_size: size,
+            ..default()
+        },
+        TextColor(color),
+        Transform::from_translation(pos.extend(23.)),
+    ));
+}
+
+fn map_overlay(
+    mut commands: Commands,
+    game: Res<Game>,
+    visuals: Query<Entity, With<MapVisual>>,
+    mut previous: Local<Option<Run>>,
+) {
+    let run = &game.1;
+    if previous.as_ref() == Some(run) {
+        return;
+    }
+    *previous = Some(run.clone());
+    for entity in &visuals {
+        commands.entity(entity).despawn();
+    }
+    if run.phase() == Phase::Trial {
+        return;
+    }
+    let gold = Color::srgb(0.95, 0.81, 0.55);
+    let muted = Color::srgb(0.58, 0.55, 0.68);
+    commands.spawn((
+        MapVisual,
+        Sprite::from_color(Color::srgb(0.12, 0.08, 0.19), Vec2::new(454., 452.)),
+        Transform::from_xyz(25., 15., 20.),
+    ));
+    match run.phase() {
+        Phase::Map => {
+            map_label(&mut commands, "ASCENSION I".into(), Vec2::new(25., 216.), 18., gold);
+            let available = run.available();
+            for node in run.map.layers().iter().flatten() {
+                let from = node_position(run, *node);
+                for next in run.map.outgoing(Some(node.id)) {
+                    let to = node_position(run, next);
+                    let delta = to - from;
+                    let color = if run.path().contains(&node.id) && run.path().contains(&next.id) {
+                        gold
+                    } else {
+                        Color::srgb(0.29, 0.23, 0.39)
+                    };
+                    commands.spawn((
+                        MapVisual,
+                        Sprite::from_color(color, Vec2::new(delta.length(), 2.)),
+                        Transform::from_translation(((from + to) / 2.).extend(21.))
+                            .with_rotation(Quat::from_rotation_z(delta.y.atan2(delta.x))),
+                    ));
+                }
+                let index = available.iter().position(|n| n.id == node.id);
+                let color = if index.is_some() {
+                    Color::srgb(0.30, 0.39, 0.36)
+                } else if run.path().contains(&node.id) {
+                    Color::srgb(0.36, 0.27, 0.17)
+                } else {
+                    Color::srgb(0.19, 0.14, 0.28)
+                };
+                commands.spawn((
+                    MapVisual,
+                    Sprite::from_color(color, Vec2::new(128., 62.)),
+                    Transform::from_translation(from.extend(22.)),
+                ));
+                let prefix = index.map_or(String::new(), |i| format!("[{}] ", i + 1));
+                let detail = if node.encounter.combat() {
+                    format!("{} pts\n{}", node.stage.target, node.stage.name())
+                } else {
+                    "Build encounter".into()
+                };
+                map_label(
+                    &mut commands,
+                    format!("{prefix}{}\n{detail}", node.encounter.name()),
+                    from,
+                    11.,
+                    if index.is_some() { gold } else { muted },
+                );
+            }
+            map_label(&mut commands, "Choose a lit node (click or 1-3)".into(), Vec2::new(25., -195.), 13., gold);
+        }
+        Phase::Visit => {
+            let name = run.current().map_or("Encounter", |node| node.encounter.name());
+            map_label(&mut commands, format!("{name}\n\nComing soon\nEnter: Continue"), BOARD_CENTER, 22., gold);
+        }
+        Phase::Complete => map_label(&mut commands, "ASCENSION CLEARED!\nR: New run".into(), BOARD_CENTER, 25., gold),
+        Phase::Failed => map_label(&mut commands, "RUN ENDED\nR: New run".into(), BOARD_CENTER, 25., gold),
+        Phase::Trial => {}
     }
 }
