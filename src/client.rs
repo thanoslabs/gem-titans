@@ -72,32 +72,32 @@ pub fn install(app: &mut App) {
         Trial::new(8, 8, 42).expect("valid starting trial"),
         Run::new(42),
     ))
-        .insert_resource(Seed(42))
-        .init_resource::<Selection>()
-        .init_resource::<Movement>()
-        .init_resource::<Playback>()
-        .init_resource::<Crafting>()
-        .add_systems(Startup, setup)
-        .add_systems(
-            Update,
-            (
-                restart,
-                relic_input,
-                craft_input,
-                drag_input,
-                advance_playback,
-                run_input,
-                render,
-                map_overlay,
-                slide,
-                timer_text,
-                score_text,
-                cascade_text,
-                relic_text,
-                pool_text,
-            )
-                .chain(),
-        );
+    .insert_resource(Seed(42))
+    .init_resource::<Selection>()
+    .init_resource::<Movement>()
+    .init_resource::<Playback>()
+    .init_resource::<Crafting>()
+    .add_systems(Startup, setup)
+    .add_systems(
+        Update,
+        (
+            restart,
+            relic_input,
+            craft_input,
+            drag_input,
+            advance_playback,
+            run_input,
+            render,
+            map_overlay,
+            slide,
+            timer_text,
+            score_text,
+            cascade_text,
+            relic_text,
+            pool_text,
+        )
+            .chain(),
+    );
 }
 
 fn setup(mut commands: Commands) {
@@ -314,7 +314,11 @@ fn craft_input(
     mut crafting: ResMut<Crafting>,
     mut game: ResMut<Game>,
 ) {
-    if playback.active || movement.drag.is_some() || !game.0.can_edit_build() || game.1.phase() == Phase::Map {
+    if playback.active
+        || movement.drag.is_some()
+        || !game.0.can_edit_build()
+        || game.1.phase() == Phase::Map
+    {
         return;
     }
     if keys.just_pressed(KeyCode::KeyZ) {
@@ -654,7 +658,10 @@ struct MapVisual;
 
 fn node_position(game: &Run, node: Node) -> Vec2 {
     let width = game.map.layers()[node.layer].len() as f32;
-    Vec2::new(25. + (node.lane as f32 + 0.5 - width / 2.) * 140., -145. + node.layer as f32 * 78.)
+    Vec2::new(
+        25. + (node.lane as f32 + 0.5 - width / 2.) * 140.,
+        -145. + node.layer as f32 * 78.,
+    )
 }
 
 fn run_input(
@@ -736,7 +743,13 @@ fn map_overlay(
     ));
     match run.phase() {
         Phase::Map => {
-            map_label(&mut commands, "ASCENSION I".into(), Vec2::new(25., 216.), 18., gold);
+            map_label(
+                &mut commands,
+                "ASCENSION I".into(),
+                Vec2::new(25., 216.),
+                18.,
+                gold,
+            );
             let available = run.available();
             for node in run.map.layers().iter().flatten() {
                 let from = node_position(run, *node);
@@ -782,14 +795,40 @@ fn map_overlay(
                     if index.is_some() { gold } else { muted },
                 );
             }
-            map_label(&mut commands, "Choose a lit node (click or 1-3)".into(), Vec2::new(25., -195.), 13., gold);
+            map_label(
+                &mut commands,
+                "Choose a lit node (click or 1-3)".into(),
+                Vec2::new(25., -195.),
+                13.,
+                gold,
+            );
         }
         Phase::Visit => {
-            let name = run.current().map_or("Encounter", |node| node.encounter.name());
-            map_label(&mut commands, format!("{name}\n\nComing soon\nEnter: Continue"), BOARD_CENTER, 22., gold);
+            let name = run
+                .current()
+                .map_or("Encounter", |node| node.encounter.name());
+            map_label(
+                &mut commands,
+                format!("{name}\n\nComing soon\nEnter: Continue"),
+                BOARD_CENTER,
+                22.,
+                gold,
+            );
         }
-        Phase::Complete => map_label(&mut commands, "ASCENSION CLEARED!\nR: New run".into(), BOARD_CENTER, 25., gold),
-        Phase::Failed => map_label(&mut commands, "RUN ENDED\nR: New run".into(), BOARD_CENTER, 25., gold),
+        Phase::Complete => map_label(
+            &mut commands,
+            "ASCENSION CLEARED!\nR: New run".into(),
+            BOARD_CENTER,
+            25.,
+            gold,
+        ),
+        Phase::Failed => map_label(
+            &mut commands,
+            "RUN ENDED\nR: New run".into(),
+            BOARD_CENTER,
+            25.,
+            gold,
+        ),
         Phase::Trial => {}
     }
 }
