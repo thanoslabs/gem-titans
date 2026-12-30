@@ -6,7 +6,7 @@ use crate::{
 };
 
 pub const START_TURNS: u32 = 5;
-pub const DRAG_MS: u64 = 5000;
+pub const DRAG_MS: u64 = 9000;
 pub const TARGET_SCORE: u64 = 1800;
 const WAVE_LIMIT: usize = 100;
 
@@ -35,6 +35,10 @@ impl Stage {
             3 => Modifier::ChromaticSurge,
             _ => Modifier::Standard,
         };
+        Self::with_modifier(number, modifier)
+    }
+
+    pub fn with_modifier(number: u32, modifier: Modifier) -> Self {
         Self {
             number: number.max(1),
             modifier,
@@ -45,7 +49,7 @@ impl Stage {
                 START_TURNS
             },
             drag_ms: if modifier == Modifier::TemporalRift {
-                3500
+                7500
             } else {
                 DRAG_MS
             },
@@ -227,14 +231,13 @@ impl Trial {
         if self.outcome != Outcome::Won {
             return None;
         }
+        self.redeal_stage(seed, Stage::for_number(self.stage.number.saturating_add(1)))
+    }
+
+    pub(crate) fn redeal_stage(&self, seed: u64, stage: Stage) -> Option<Self> {
         let gems = self.collection();
-        let mut next = Self::from_collection(
-            self.board.width(),
-            self.board.height(),
-            seed,
-            Stage::for_number(self.stage.number.saturating_add(1)),
-            gems,
-        )?;
+        let mut next =
+            Self::from_collection(self.board.width(), self.board.height(), seed, stage, gems)?;
         next.relics = self.relics.clone();
         next.next_id = self.next_id;
         Some(next)
@@ -528,7 +531,7 @@ mod tests {
             next.begin_drag(Cell { x: 0, y: 0 })
                 .unwrap()
                 .remaining_ms(0),
-            3500
+            7500
         );
         assert_eq!(next.score, 0);
         assert_eq!(ids(&trial), ids(&next));

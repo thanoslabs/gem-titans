@@ -12,7 +12,7 @@ The goal is a small but complete replayable run, not a large content library. Va
 
 ## Prototype targets (provisional)
 
-One Titan (Colossus), six gem types, configurable 8x8 board, 120-gem starting collection, 5-second drag, five turns per trial, six basic formations, five relic slots, three consumable slots. Twelve relics, three infusions, three tile types, eight consumables, four to six stage modifiers, two Guardians, one art environment. Two Ascensions with branching map sections (~5–6 layers each, two or three possible routes); tune duration around 15–25 minutes. Map nodes include non-trial nodes, so node count is not equivalent to scored trial count.
+One Titan (Colossus), six gem types, configurable 8x8 board, 120-gem starting collection, 9-second drag, five turns per trial, six basic formations, five relic slots, three consumable slots. Twelve relics, three infusions, three tile types, eight consumables, four to six stage modifiers, two Guardians, one art environment. Two Ascensions with branching map sections (~5–6 layers each, two or three possible routes); tune duration around 15–25 minutes. Map nodes include non-trial nodes, so node count is not equivalent to scored trial count.
 
 ## Architecture and invariants
 
@@ -20,7 +20,7 @@ Simulation owns board, persistent gem IDs, draw/discard, movement state, score, 
 
 ## Stacked development sequence
 
-Phase 2 reprioritized after M4: M5 game feel and wave playback, M6 sequential stage rules, M7 relics/effect foundation, M8 collection crafting; browser packaging follows in the same stack. Tiles and remaining effect layers stay in the backlog for the next slice. The original sequence below is retained for reference until the full run is planned.
+Phase 2 reprioritized after M4: M5 game feel and wave playback, M6 sequential stage rules, M7 relics/effect foundation, M8 collection crafting; browser packaging follows in the same stack. Tiles and remaining effect layers stay in the backlog for the next slice. M9 adds the constellation map, M10 Flux/rewards, M11 shops and crafting, M12 tiles/movement, M13 consumables/infusions, and M14 specialized Guardians/full run. The original sequence below is retained as design reference.
 
 | Milestone | Deliverable | Acceptance criteria |
 | --- | --- | --- |
