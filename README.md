@@ -25,6 +25,8 @@ For local development, install the pinned Trunk version from `.tool-versions`, t
 
 ### Controls
 
+Press **T** to start guided training: choose a trial, follow the highlighted one-swap hint, watch cascades, claim a reward and visit a build encounter. Tutorial starts with a ten-second movement window and a low score target; R starts a normal journey.
+
 - Hold and drag a gem, release to resolve (or let the timer expire).
 - Click a highlighted constellation node or press 1–3 to choose a route; 1–3 also chooses one post-trial reward. R starts a new run; S starts a free sandbox; F toggles fast playback. Enter advances a cleared sandbox trial.
 - 1–5: toggle prototype relics; Q: rotate their activation order.

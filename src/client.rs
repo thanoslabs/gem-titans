@@ -3,6 +3,7 @@ use gem_titans::{
     board::{Board, Cell, Kind},
     movement::Drag,
     relic::Relic,
+    resolution::suggested_swap,
     run::{
         ACQUIRE_PRICE, CONVERT_PRICE, DUPLICATE_PRICE, Encounter, Mode, Node, Phase, RELIC_PRICE,
         REMOVE_PRICE, Run,
@@ -55,6 +56,9 @@ struct Slide {
 struct CascadeText;
 
 #[derive(Component)]
+struct TutorialText;
+
+#[derive(Component)]
 struct RelicText;
 
 #[derive(Component)]
@@ -98,6 +102,7 @@ pub fn install(app: &mut App) {
             cascade_text,
             relic_text,
             pool_text,
+            tutorial_text,
         )
             .chain(),
     );
@@ -148,7 +153,16 @@ fn setup(mut commands: Commands) {
         TextColor(Color::srgb(0.78, 0.72, 0.92)),
         Transform::from_xyz(-337., -215., 5.),
     ));
-    label(&mut commands, "CONSUMABLES", 25., -250., 15.);
+    commands.spawn((
+        TutorialText,
+        Text2d::new("CONSUMABLES"),
+        TextFont {
+            font_size: 13.,
+            ..default()
+        },
+        TextColor(Color::srgb(0.95, 0.81, 0.55)),
+        Transform::from_xyz(25., -250., 5.),
+    ));
     commands.spawn((
         CascadeText,
         Text2d::new(""),
@@ -370,7 +384,10 @@ fn pool_text(
         r + s + e + a + t + o,
         Kind::ALL[crafting.source],
         Kind::ALL[crafting.destination],
-        if game.1.mode() == Mode::Sandbox && game.0.can_edit_build() {
+        if (game.1.mode() == Mode::Sandbox && game.0.can_edit_build())
+            || game.1.visiting(Encounter::Forge)
+            || game.1.visiting(Encounter::Shrine)
+        {
             crafting.message.as_str()
         } else {
             "Crafting locked"
@@ -518,6 +535,14 @@ fn render(
     } else {
         game.0.board()
     };
+    if !playback.active
+        && game.1.mode() == Mode::Tutorial
+        && game.1.phase() == Phase::Trial
+        && selection.0.is_none()
+        && let Some((a, b)) = suggested_swap(board)
+    {
+        marked.extend([board.index(a).unwrap(), board.index(b).unwrap()]);
+    }
     if previous
         .as_ref()
         .is_some_and(|RenderFrame(old, selected, marks)| {
@@ -613,11 +638,16 @@ fn restart(
     mut selection: ResMut<Selection>,
     mut playback: ResMut<Playback>,
 ) {
-    if keys.just_pressed(KeyCode::KeyR) || keys.just_pressed(KeyCode::KeyS) {
+    if keys.just_pressed(KeyCode::KeyR)
+        || keys.just_pressed(KeyCode::KeyS)
+        || keys.just_pressed(KeyCode::KeyT)
+    {
         seed.0 = seed.0.wrapping_add(1);
         if let Some(trial) = Trial::new(8, 8, seed.0) {
             game.0 = trial;
-            game.1 = if keys.just_pressed(KeyCode::KeyS) {
+            game.1 = if keys.just_pressed(KeyCode::KeyT) {
+                Run::tutorial(seed.0)
+            } else if keys.just_pressed(KeyCode::KeyS) {
                 Run::sandbox(seed.0)
             } else {
                 Run::new(seed.0)
@@ -643,14 +673,15 @@ fn score_text(
     } else {
         match trial.outcome {
             Outcome::Playing => "Drag to match",
-            Outcome::Won => "CLEARED!\nEnter: sandbox next",
+            Outcome::Won if game.1.mode() == Mode::Sandbox => "CLEARED!\nEnter: sandbox next",
+            Outcome::Won => "CLEARED!",
             Outcome::Lost => "TRIAL FAILED",
             Outcome::InvalidBoard => "BOARD BLOCKED",
         }
     };
     let combos: usize = trial.last.waves.iter().map(|w| w.formations.len()).sum();
     let value = format!(
-        "STAGE {}\n{}\nFLUX {}\n\nTARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: New run / S: Sandbox",
+        "STAGE {}\n{}\nFLUX {}\n\nTARGET\n{}\n\nSCORE\n{}\n\nTURNS\n{}\n\nLAST +{}\nCHAINS {}\nCOMBOS {}\n\n{}\nR: New run\nS: Sandbox\nT: Tutorial",
         trial.stage.number,
         trial.stage.name(),
         game.1.flux(),
@@ -817,7 +848,11 @@ fn map_overlay(
             }
             map_label(
                 &mut commands,
-                "Choose one reward (1-3)".into(),
+                if run.mode() == Mode::Tutorial {
+                    "TUTORIAL: Choose a relic or Flux (1-3)".into()
+                } else {
+                    "Choose one reward (1-3)".into()
+                },
                 Vec2::new(25., -175.),
                 14.,
                 muted,
@@ -864,7 +899,12 @@ fn map_overlay(
                 ));
                 let prefix = index.map_or(String::new(), |i| format!("[{}] ", i + 1));
                 let detail = if node.encounter.combat() {
-                    format!("{} pts\n{}", node.stage.target, node.stage.name())
+                    format!(
+                        "{} pts / +{}F\n{}",
+                        node.stage.target,
+                        node.encounter.base_flux(),
+                        node.stage.name()
+                    )
                 } else {
                     "Build encounter".into()
                 };
@@ -878,7 +918,15 @@ fn map_overlay(
             }
             map_label(
                 &mut commands,
-                "Choose a lit node (click or 1-3)".into(),
+                if run.mode() == Mode::Tutorial {
+                    if run.path().is_empty() {
+                        "TUTORIAL: Choose a lit trial (click or 1-3)".into()
+                    } else {
+                        "TUTORIAL: Choose a lit build encounter".into()
+                    }
+                } else {
+                    "Click / 1-3 to choose   T: Tutorial".into()
+                },
                 Vec2::new(25., -195.),
                 13.,
                 gold,
@@ -946,7 +994,11 @@ fn map_overlay(
             );
             map_label(
                 &mut commands,
-                "Enter: Leave encounter".into(),
+                if run.mode() == Mode::Tutorial {
+                    "Try an upgrade, then Enter to finish training".into()
+                } else {
+                    "Enter: Leave encounter".into()
+                },
                 Vec2::new(25., -185.),
                 14.,
                 gold,
@@ -954,7 +1006,11 @@ fn map_overlay(
         }
         Phase::Complete => map_label(
             &mut commands,
-            "ASCENSION CLEARED!\nR: New run".into(),
+            if run.mode() == Mode::Tutorial {
+                "TUTORIAL COMPLETE!\nR: Start a real run\nT: Practice again".into()
+            } else {
+                "ASCENSION CLEARED!\nR: New run".into()
+            },
             BOARD_CENTER,
             25.,
             gold,
@@ -967,5 +1023,29 @@ fn map_overlay(
             gold,
         ),
         Phase::Trial => {}
+    }
+}
+
+fn tutorial_text(
+    game: Res<Game>,
+    selection: Res<Selection>,
+    playback: Res<Playback>,
+    mut labels: Query<&mut Text2d, With<TutorialText>>,
+) {
+    let message = if game.1.mode() != Mode::Tutorial {
+        "CONSUMABLES"
+    } else if playback.active {
+        "Matches clear, gems fall, and chain reactions multiply score."
+    } else if game.1.phase() != Phase::Trial {
+        "T: Retry tutorial  |  R: Start an adventure"
+    } else if selection.0.is_some() {
+        "Drag across adjacent gems. Release to resolve your move."
+    } else {
+        "Hold a glowing gem, drag onto the other, then release."
+    };
+    for mut label in &mut labels {
+        if label.0 != message {
+            label.0 = message.into();
+        }
     }
 }
